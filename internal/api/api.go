@@ -11,7 +11,6 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path"
 	"strings"
@@ -19,20 +18,18 @@ import (
 
 	"github.com/murilopereirame/secure-save/internal/auth"
 	"github.com/murilopereirame/secure-save/internal/backup"
-	"github.com/murilopereirame/secure-save/internal/ps5"
 	"github.com/murilopereirame/secure-save/internal/rclone"
 	"github.com/murilopereirame/secure-save/internal/store"
 )
 
 const cookieName = "secure_save_session"
 
-// Server holds what the handlers need. PS5 is nil without the ps5upload add-on.
+// Server holds what the handlers need.
 type Server struct {
 	Store        *store.Store
 	Auth         *auth.Auth
 	Backup       *backup.Service
 	Rclone       *rclone.Client
-	PS5          *ps5.Source
 	Web          fs.FS
 	MaxUpload    int64
 	SecureCookie bool
@@ -89,11 +86,10 @@ func (s *Server) Handler() http.Handler {
 	user("GET /api/devices", s.devices)
 	user("POST /api/devices", s.addDevice)
 	user("DELETE /api/devices/{id}", s.deleteDevice)
-	if s.PS5 != nil {
-		user("GET /api/ps5upload", s.ps5Status)
-		user("PUT /api/ps5upload", s.ps5Choose)
-		user("POST /api/ps5upload/discover", s.ps5Discover)
-	}
+
+	user("GET /api/sources", s.sources)
+	user("PUT /api/sources/{id}", s.configureSource)
+	user("POST /api/sources/{id}/find", s.findConsoles)
 
 	device("GET /api/v1/ping", s.devicePing)
 	device("GET /api/v1/saves", s.deviceList)
@@ -147,9 +143,12 @@ func writeError(w http.ResponseWriter, err error) {
 	status, code := http.StatusBadGateway, ""
 	var f fail
 	var tooBig *http.MaxBytesError
+	var invalid backup.Invalid
 	switch {
 	case errors.As(err, &f):
 		status, code = f.status, f.code
+	case errors.As(err, &invalid):
+		status = http.StatusBadRequest
 	case errors.As(err, &tooBig):
 		status, err = http.StatusRequestEntityTooLarge, errors.New("that is too large")
 	case errors.Is(err, auth.ErrThrottled):
@@ -220,7 +219,7 @@ func (s *Server) session(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if !s.Auth.Valid(token(r)) {
 		return map[string]any{"state": "signed_out"}, nil
 	}
-	return map[string]any{"state": "signed_in", "ps5upload": s.PS5 != nil}, nil
+	return map[string]any{"state": "signed_in"}, nil
 }
 
 type credentials struct {
@@ -503,43 +502,6 @@ in rclone as "storage", then run
   restic -r "rclone:storage:%s" snapshots
 `, time.Now().UTC().Format("2006-01-02"), st.Remote.Provider, st.Remote.Path, key, st.Remote.Path)
 	return nil, nil
-}
-
-// --- the ps5upload add-on ---
-
-func (s *Server) ps5Status(_ http.ResponseWriter, r *http.Request) (any, error) {
-	b, err := s.PS5.Client.Backups(r.Context())
-	out := map[string]any{"online": err == nil, "console": s.PS5.Console(), "interval": b.Settings.Interval, "error": b.Status.LastError}
-	if err != nil {
-		out["error"] = err.Error()
-	}
-	return out, nil
-}
-
-func (s *Server) ps5Choose(w http.ResponseWriter, r *http.Request) (any, error) {
-	in, err := read[struct {
-		Console  string `json:"console"`
-		Interval int    `json:"interval"`
-	}](w, r)
-	if err != nil {
-		return nil, err
-	}
-	ip, err := netip.ParseAddr(strings.TrimSpace(in.Console))
-	if err != nil || !ip.Is4() || !ip.IsPrivate() {
-		return nil, bad("enter your PS5's address on your home network, such as 192.168.1.50")
-	}
-	if in.Interval < 5 || in.Interval > 1440 {
-		return nil, bad("choose between 5 minutes and a day")
-	}
-	return done, s.PS5.Choose(r.Context(), ip.String(), in.Interval)
-}
-
-func (s *Server) ps5Discover(_ http.ResponseWriter, r *http.Request) (any, error) {
-	found, err := s.PS5.Client.Discover(r.Context())
-	if found == nil {
-		found = []ps5.Found{}
-	}
-	return found, err
 }
 
 // --- the page ---

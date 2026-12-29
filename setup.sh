@@ -32,7 +32,7 @@ done
 case "${1:-}" in
 "") ;;
 ps5upload)
-  mkdir -p data/ps5upload/config data/ps5upload/saves data/ps5upload/restore
+  mkdir -p data/ps5upload
   sed -i 's|^COMPOSE_FILE=compose.yaml$|COMPOSE_FILE=compose.yaml:compose.ps5upload.yaml|' .env
   if command -v ip >/dev/null 2>&1; then
     route=$(ip -4 route show default | head -n 1)

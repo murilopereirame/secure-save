@@ -5,9 +5,7 @@
 package backup
 
 import (
-	"context"
 	"errors"
-	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,13 +30,13 @@ func (s Save) GameKey() string { return s.Platform + "/" + s.Game }
 
 func (s Save) key() string { return strings.Join([]string{s.Platform, s.Game, s.Profile, s.File}, "/") }
 
-// Item is a save waiting to be stored.
+// Item is a save waiting to be stored. Path is empty until it is downloaded.
 type Item struct {
 	Save
 	Path string
 	Size int64
-	// Done is called once the save is safely stored. It may be nil.
-	Done func()
+	// done is called once the save is safely stored. It may be nil.
+	done func()
 }
 
 // Version is a stored save.
@@ -48,31 +46,6 @@ type Version struct {
 	Size  int64  `json:"size"`
 	Added int64  `json:"added"`
 	path  string
-}
-
-// Source brings saves in from a console that can't push them itself.
-//
-// To support another console this way, implement Source (and Restorer or Library where the
-// console allows it) and pass it to New.
-type Source interface {
-	ID() string
-	// Collect fetches changed saves from the console now and returns when that is done.
-	Collect(ctx context.Context) error
-	// Pending lists the saves on disk. Ones already stored are skipped by their file name, so a
-	// source must give every version its own.
-	Pending() ([]Item, error)
-}
-
-// Restorer is a Source that can also put a version back on the console.
-type Restorer interface {
-	Restore(ctx context.Context, v Version, content func(io.Writer) error) error
-}
-
-// Library is a Source that knows its games' names and pictures.
-type Library interface {
-	Platform() string
-	Names(ctx context.Context) (map[string]string, error)
-	Cover(ctx context.Context, game string) ([]byte, error)
 }
 
 var (

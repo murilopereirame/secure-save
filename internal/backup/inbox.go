@@ -13,7 +13,7 @@ import (
 	"github.com/murilopereirame/secure-save/internal/auth"
 )
 
-// Inbox holds saves that devices sent until they are in the cloud. Each has a folder with the file
+// Inbox holds saves that were sent or downloaded until they are in the cloud. Each has a folder with the file
 // and a description, so nothing accepted is lost when the app restarts.
 type Inbox struct {
 	dir, tmp string
@@ -101,7 +101,7 @@ func (in *Inbox) pending() ([]Item, error) {
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		out = append(out, Item{Save: s, Path: path, Size: fi.Size(), Done: func() { _ = os.RemoveAll(dir) }})
+		out = append(out, Item{Save: s, Path: path, Size: fi.Size(), done: func() { _ = os.RemoveAll(dir) }})
 	}
 	return out, nil
 }

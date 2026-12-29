@@ -45,7 +45,9 @@ It detects your network and then asks for `PS5UPLOAD_IP` in `.env`: a free addre
 
 - ps5upload has no password. Anyone on your home network can open it at `http://<PS5UPLOAD_IP>:19113`.
 - The server itself can't reach that address. That is how macvlan works, and other devices can.
-- `./data/ps5upload/saves` keeps growing: ps5upload's own copies are not removed after they are backed up.
+- Secure Save talks to ps5upload only over HTTP, and pulls changed saves every 10 minutes unless you choose otherwise. Close the game first: a save that is in use, or was written in the last 3 minutes, waits for the next round.
+- Before a save is put back, the one on the PS5 is backed up. If that fails, nothing is replaced.
+- Saves of PS5 games and of PS4 games on a PS5 are included. Those of emulators on the PS5 are not.
 
 ## Security
 
@@ -57,7 +59,7 @@ It detects your network and then asks for `PS5UPLOAD_IP` in `.env`: a free addre
 ## Extend it
 
 - **From a console:** a homebrew only needs the [HTTP API](docs/api.md).
-- **From the server:** for a console that can't send its own saves, add an override like `compose.ps5upload.yaml` for the service that reads it, and implement `Source` in [`internal/backup/types.go`](internal/backup/types.go). [`internal/ps5`](internal/ps5) is an example. `Restorer` and `Library` are optional, for putting saves back and for names and covers.
+- **From the server:** when another service can already read a console's saves, Secure Save can pull from it. That takes one small Go type and a Compose override: see [docs/sources.md](docs/sources.md).
 
 ## Develop
 
