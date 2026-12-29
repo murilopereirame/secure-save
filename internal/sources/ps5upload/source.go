@@ -108,7 +108,7 @@ func address(typed string) (string, error) {
 
 // Info implements backup.Source.
 func (s *Source) Info() backup.Info {
-	return backup.Info{ID: id, Name: "PlayStation 5", Platform: "ps5", Help: "Saves are read through ps5upload. Turn the PS5 on, with the ps5upload payload running on it."}
+	return backup.Info{ID: id, Name: "PS5 Upload", Platform: "ps5", Help: "Turn the PS5 on, with the ps5upload payload running on it."}
 }
 
 func (s *Source) console() (string, error) {

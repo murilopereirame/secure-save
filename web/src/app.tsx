@@ -12,6 +12,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  Puzzle,
   Sun,
 } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
@@ -35,6 +36,7 @@ import { cn } from "@/lib/utils"
 import { Activity } from "@/pages/activity"
 import { Consoles } from "@/pages/consoles"
 import { GamePage } from "@/pages/game"
+import { Plugins } from "@/pages/plugins"
 import { Saves } from "@/pages/saves"
 import { SignIn } from "@/pages/sign-in"
 import { Storage } from "@/pages/storage"
@@ -43,6 +45,7 @@ const nav = [
   { path: "", label: "Saves", icon: Gamepad2 },
   { path: "activity", label: "Activity", icon: ActivityIcon },
   { path: "consoles", label: "Consoles", icon: Joystick },
+  { path: "plugins", label: "Plugins", icon: Puzzle },
   { path: "storage", label: "Cloud storage", icon: Cloud },
 ]
 
@@ -127,6 +130,8 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
             <Activity status={status} stamp={stamp} />
           ) : page === "consoles" ? (
             <Consoles />
+          ) : page === "plugins" ? (
+            <Plugins />
           ) : page === "storage" ? (
             <Storage status={status} stamp={stamp} onChange={reload} />
           ) : (
