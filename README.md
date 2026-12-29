@@ -1,12 +1,33 @@
-<img src="web/public/icon.svg" alt="" width="96" />
+<p align="center">
+  <img src="web/public/icon.svg" alt="" width="112" />
+</p>
+<h1 align="center">Secure Save</h1>
+<p align="center">
+  Keeps every version of your game saves, encrypted, on the cloud storage of your choice.<br />
+  It runs on your own Linux machine and works with any console that can send a file over HTTP.
+</p>
 
-# Secure Save
-
-Keeps every version of your game saves, encrypted, on the cloud storage of your choice. It runs on your own Linux machine and works with any console that can send a file over HTTP.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/saves-dark.png" />
+  <img src="docs/screenshots/saves-light.png" alt="The list of games. Each has its cover, its console, how many versions are kept, and whether it is backed up. A bar at the top shows the backup in progress." />
+</picture>
 
 - **Any console.** Each one gets its own key and sends its saves to a [small HTTP API](docs/api.md). A PS5 can be added through [ps5upload](https://github.com/phantomptr/ps5upload).
 - **Any provider.** Storage is set up on the web page, using [rclone](https://rclone.org). You can move to another provider later: every version is copied and checked before the switch, and the old copy is left alone.
 - **Encrypted.** Saves are stored with [restic](https://restic.net), so the provider only sees encrypted data.
+
+## Screenshots
+
+The page comes in neutral, blue and green, each in light and dark. It starts in neutral and follows your device until you pick something else in the **Theme** menu. These show blue, with made-up games.
+
+| | Light | Dark |
+| --- | --- | --- |
+| Saves | ![Saves, light](docs/screenshots/saves-light.png) | ![Saves, dark](docs/screenshots/saves-dark.png) |
+| Versions of a game | ![Versions of a game, light](docs/screenshots/versions-light.png) | ![Versions of a game, dark](docs/screenshots/versions-dark.png) |
+| Consoles | ![Consoles, light](docs/screenshots/consoles-light.png) | ![Consoles, dark](docs/screenshots/consoles-dark.png) |
+| Plugins | ![Plugins, light](docs/screenshots/plugins-light.png) | ![Plugins, dark](docs/screenshots/plugins-dark.png) |
+| Cloud storage | ![Cloud storage, light](docs/screenshots/storage-light.png) | ![Cloud storage, dark](docs/screenshots/storage-dark.png) |
+| On a phone | <img src="docs/screenshots/phone-light.png" alt="Saves on a phone, light" width="260" /> | <img src="docs/screenshots/phone-dark.png" alt="Saves on a phone, dark" width="260" /> |
 
 ## Install
 
