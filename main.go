@@ -21,6 +21,7 @@ import (
 	"github.com/murilopereirame/secure-save/internal/api"
 	"github.com/murilopereirame/secure-save/internal/auth"
 	"github.com/murilopereirame/secure-save/internal/backup"
+	"github.com/murilopereirame/secure-save/internal/lookup"
 	"github.com/murilopereirame/secure-save/internal/rclone"
 	"github.com/murilopereirame/secure-save/internal/sources/ps5upload"
 	"github.com/murilopereirame/secure-save/internal/store"
@@ -93,7 +94,7 @@ func run() error {
 	}
 
 	svc, err := backup.New(backup.Config{
-		Store: st, Rclone: rc, ServeHost: u.Hostname(), ResticBin: env("RESTIC_BIN", "restic"), DataDir: data, Sources: sources,
+		Store: st, Rclone: rc, ServeHost: u.Hostname(), ResticBin: env("RESTIC_BIN", "restic"), DataDir: data, Sources: sources, Catalogs: lookup.New(),
 	})
 	if err != nil {
 		return err

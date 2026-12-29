@@ -1,0 +1,149 @@
+package lookup
+
+import (
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/murilopereirame/secure-save/internal/backup"
+)
+
+// internet answers with made-up files, by the end of their address.
+type internet struct {
+	files map[string]string
+	asked []string
+}
+
+func (n *internet) RoundTrip(r *http.Request) (*http.Response, error) {
+	at, _ := url.PathUnescape(r.URL.String())
+	n.asked = append(n.asked, at)
+	for end, body := range n.files {
+		if strings.HasSuffix(at, end) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		}
+	}
+	return &http.Response{StatusCode: 404, Body: http.NoBody, Request: r}, nil
+}
+
+func (n *internet) find(t *testing.T, platform string, games ...string) (map[string]backup.Details, error) {
+	t.Helper()
+	for _, c := range catalogs(&http.Client{Transport: n}) {
+		if slices.Contains(c.Platforms(), platform) {
+			return c.Find(t.Context(), games)
+		}
+	}
+	t.Fatalf("no catalog for %s", platform)
+	return nil, nil
+}
+
+func TestNames(t *testing.T) {
+	web := &internet{files: map[string]string{
+		"redump/Sony - PlayStation 3.dat": "clrmamepro (\n\tname \"Sony\"\n)\ngame (\n\tname \"A Game (Europe) (En,Fr)\"\n\tserial \"BLES-01017, BLES-01018\"\n\trom ( name \"x\" serial \"BLES-09999\" )\n)\n",
+		"PlayStation 3 (PSN).dat":         "game (\n\tname \"Hats (Europe) (DLC)\"\n\tserial \"NPEB-00001\"\n)\ngame (\n\tname \"Small Game (Europe)\"\n\tserial \"NPEB-00001\"\n)\n",
+		"game-data.json":                  `{"PCSE00001": "Pocket Game"}`,
+		"PlayStation Vita.dat":            "game (\n\tname \"Other Name (USA)\"\n\tserial \"PCSE-00001\"\n)\n",
+		"PSP.data.json":                   `{"ULUS-10041": {"title": "On the Road (Demo)"}, "ULES-00151": {"title": ["The League", "La Ligue"]}}`,
+		"GameIndex.yaml":                  "# list\nSLUS-20312:\n  name: \"Tenth \\\"Story\\\"\"\n  gsHWFixes:\n    name: \"no\"\nSLPS-25050:\n  name: \"十\"\n  name-en: \"Ten\"\n",
+		"x360db/main/games.json":          `[{"id": "4D5307E6", "alternative_id": ["4D5307FF"], "title": "Third"}]`,
+	}}
+	for _, c := range []struct{ platform, game, name string }{
+		{"ps3", "BLES01017", "A Game"},
+		{"ps3", "BLES01018-AUTOSAVE", "A Game"},
+		{"ps3", "BLES09999", ""},
+		{"ps3", "NPEB00001", "Small Game"},
+		{"vita", "PCSE00001", "Pocket Game"},
+		{"psp", "ULUS10041", "On the Road"},
+		{"psp", "ULES00151", "The League"},
+		{"ps2", "SLUS-20312", `Tenth "Story"`},
+		{"ps2", "BASLUS-20312SAVE", `Tenth "Story"`},
+		{"ps2", "SLUS_203.12", `Tenth "Story"`},
+		{"ps2", "SLPS-25050", "Ten"},
+		{"xbox360", "4d5307e6", "Third"},
+		{"xbox360", "4D5307FF", "Third"},
+	} {
+		got, err := web.find(t, c.platform, c.game)
+		if err != nil || got[c.game].Name != c.name {
+			t.Errorf("%s %s: %q %v, wanted %q", c.platform, c.game, got[c.game].Name, err, c.name)
+		}
+	}
+	web.asked = nil
+	if got, err := web.find(t, "ps2", "my-homebrew"); len(got) != 0 || err != nil || len(web.asked) != 0 {
+		t.Errorf("asked %v about an id that is not a serial: %v %v", web.asked, got, err)
+	}
+	if _, err := web.find(t, "ps1", "SLUS-00594"); err == nil {
+		t.Error("a list that is gone was not reported")
+	}
+}
+
+func TestCover(t *testing.T) {
+	web := &internet{files: map[string]string{"GameIndex.yaml": "", "/covers/default/SLUS-20312.jpg": "picture"}}
+	got, err := web.find(t, "ps2", "SLUS20312", "SLUS-99999")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(web.asked) != 1 {
+		t.Errorf("covers were fetched before they were wanted: %v", web.asked)
+	}
+	if b, err := got["SLUS20312"].Cover(t.Context()); string(b) != "picture" || err != nil {
+		t.Errorf("%q %v", b, err)
+	}
+	if b, err := got["SLUS-99999"].Cover(t.Context()); b != nil || err != nil {
+		t.Errorf("a missing cover: %q %v", b, err)
+	}
+	web.files["SLUS-99999.jpg"] = strings.Repeat("x", maxCover+1)
+	if _, err := got["SLUS-99999"].Cover(t.Context()); err == nil {
+		t.Error("a huge cover was accepted")
+	}
+}
+
+func TestPlayStation(t *testing.T) {
+	store := `[
+["Own",{"image":"https://image.api.playstation.com/own.png?w=54","uuid":"UP1-PPSA00001_00-X"}],
+["American",{"image":"https://image.api.playstation.com/us4.png","uuid":"UP1-CUSA00002_00-X"}],
+["American",{"image":"https://image.api.playstation.com/us5.png","uuid":"UP1-PPSA00002_00-X"}],
+["Elsewhere",{"image":"https://example.com/x.png","uuid":"UP1-PPSA00004_00-X"}]
+]`
+	web := &internet{files: map[string]string{
+		"All_Titles.tsv": "titleId\tconceptId\tname\n" +
+			"PPSA00001_00\t1\tOwn\nCUSA00002_00\t2\tAmerican\nPPSA00002_00\t2\tAmerican\nPPSA00003_00\t2\tEuropean\n" +
+			"PPSA00004_00\t0\tElsewhere\nPPSA00005_00\t0\tNo concept\n",
+		"/psn/!.json":   store,
+		"own.png?w=440": "own", "us4.png?w=440": "us4", "us5.png?w=440": "us5",
+	}}
+	check := func() {
+		t.Helper()
+		got, err := web.find(t, "ps5", "PPSA00001", "PPSA00003", "PPSA00004", "PPSA00005", "PPSA99999", "SAVEDATA")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[string][2]string{
+			"PPSA00001": {"Own", "own"},
+			"PPSA00003": {"European", "us5"}, // the same game, on the same console
+			"PPSA00004": {"Elsewhere", ""},   // never from another site
+			"PPSA00005": {"No concept", ""},
+			"PPSA99999": {"", ""},
+			"SAVEDATA":  {"", ""},
+		} {
+			var cover []byte
+			if d := got[id]; d.Cover != nil {
+				cover, _ = d.Cover(t.Context())
+			}
+			if got[id].Name != want[0] || string(cover) != want[1] {
+				t.Errorf("%s: %q %q, wanted %v", id, got[id].Name, cover, want)
+			}
+		}
+	}
+	check()
+	// The name the author announced for this file.
+	delete(web.files, "/psn/!.json")
+	web.files["/psn/!.jsonl"] = store
+	check()
+	// Names still work without the pictures.
+	delete(web.files, "/psn/!.jsonl")
+	if got, err := web.find(t, "ps4", "CUSA00002"); err == nil || got["CUSA00002"].Name != "American" {
+		t.Errorf("%v %v", got, err)
+	}
+}

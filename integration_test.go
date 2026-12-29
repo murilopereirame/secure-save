@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -50,6 +51,36 @@ func (s *shelf) Offers(context.Context, bool) ([]backup.Offer, error) {
 		},
 	}}, nil
 }
+
+// catalog knows some games by id, and remembers which it was asked about.
+type catalog struct {
+	mu    sync.Mutex
+	asked []string
+}
+
+func (*catalog) Platforms() []string { return []string{"xbox360", "ps3", "ps5"} }
+
+func (c *catalog) Find(_ context.Context, games []string) (map[string]backup.Details, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asked = append(c.asked, games...)
+	cover := func(context.Context) ([]byte, error) { return []byte(onlineCover), nil }
+	return map[string]backup.Details{
+		"BLES00001": {Name: "A PS3 Game", Cover: cover},
+		"4D5307E6":  {Name: "Not what the console said", Cover: cover},
+	}, nil
+}
+
+func (c *catalog) used() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.asked) > 0
+}
+
+const (
+	onlineCover = "\x89PNG\r\n\x1a\nfound"
+	sentCover   = "\x89PNG\r\n\x1a\nsent"
+)
 
 const pass = "correct horse battery"
 
@@ -160,6 +191,7 @@ func TestEverything(t *testing.T) {
 	engine := httptest.NewServer(console)
 	t.Cleanup(engine.Close)
 	shelf := &shelf{}
+	catalog := &catalog{}
 
 	// the app
 	st, err := store.Open(t.TempDir(), strings.Repeat("s", 32))
@@ -168,7 +200,7 @@ func TestEverything(t *testing.T) {
 	}
 	rc := &rclone.Client{URL: "http://" + rcAddr, User: "app", Pass: "rcpass", HTTP: http.DefaultClient}
 	ps5 := &ps5upload.Source{HTTP: http.DefaultClient, Store: st}
-	svc, err := backup.New(backup.Config{Store: st, Rclone: rc, ServeHost: "127.0.0.1", ResticBin: "restic", DataDir: t.TempDir(), Sources: []backup.Source{shelf, ps5}})
+	svc, err := backup.New(backup.Config{Store: st, Rclone: rc, ServeHost: "127.0.0.1", ResticBin: "restic", DataDir: t.TempDir(), Sources: []backup.Source{shelf, ps5}, Catalogs: []backup.Catalog{catalog}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +215,7 @@ func TestEverything(t *testing.T) {
 	stranger := &browser{t, app.URL, &http.Client{}}
 
 	// signing in
-	for _, p := range []string{"/api/status", "/api/games", "/api/providers", "/api/storage", "/api/devices", "/api/platforms", "/api/activity", "/api/sources", "/api/v1/ping", "/api/v1/saves"} {
+	for _, p := range []string{"/api/status", "/api/games", "/api/providers", "/api/storage", "/api/devices", "/api/platforms", "/api/activity", "/api/sources", "/api/lookup", "/api/v1/ping", "/api/v1/saves"} {
 		stranger.call(401, "GET", p, nil, nil)
 	}
 	stranger.call(403, "POST", "/api/setup", map[string]string{"code": "no", "username": "me", "password": pass}, nil)
@@ -333,6 +365,36 @@ func TestEverything(t *testing.T) {
 	me.call(200, "POST", "/api/backup", nil, nil)
 	eventually(t, "the PS5 save", func() bool { return len(game("ps5/PPSA01234").Versions) == 1 })
 	eventually(t, "the other service's save", func() bool { return len(game("ps3/BLES00001").Versions) == 1 })
+
+	// names and covers the consoles did not send, once that is turned on
+	if g := game("ps3/BLES00001").Game; g.Name != "BLES00001" || g.Cover || catalog.used() {
+		t.Fatalf("looked up without being asked to: %+v", g)
+	}
+	me.call(200, "PUT", "/api/lookup", map[string]bool{"enabled": true}, nil)
+	var lookup struct {
+		Enabled   bool
+		Platforms []string
+	}
+	me.call(200, "GET", "/api/lookup", nil, &lookup)
+	if !lookup.Enabled || !slices.Equal(lookup.Platforms, []string{"PS3", "PS5", "Xbox 360"}) {
+		t.Fatalf("%+v", lookup)
+	}
+	cover := func(id string) string {
+		_, b, _ := me.raw("GET", "/api/covers/"+id, nil, nil)
+		return string(b)
+	}
+	eventually(t, "a name and a cover from the internet", func() bool {
+		g := game("ps3/BLES00001").Game
+		return g.Name == "A PS3 Game" && g.Cover && cover("ps3/BLES00001") == onlineCover
+	})
+	eventually(t, "a cover for the Xbox game", func() bool { return cover("xbox360/4D5307E6") == onlineCover })
+	if s, b, _ := stranger.raw("PUT", "/api/v1/games/4D5307E6/cover", key, strings.NewReader(sentCover)); s != 200 {
+		t.Fatalf("%d %s", s, b)
+	}
+	if n := game("xbox360/4D5307E6").Game.Name; n != "An Xbox Game" || cover("xbox360/4D5307E6") != sentCover {
+		t.Fatalf("the console's own name and cover must win: %q", n)
+	}
+
 	idle := func() bool {
 		var s backup.Status
 		me.call(200, "GET", "/api/status", nil, &s)

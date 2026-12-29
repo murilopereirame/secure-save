@@ -54,3 +54,7 @@ The web page shows these by itself when a source implements them. They are descr
 | `Library` | Names and covers of games |
 
 [`internal/sources/ps5upload`](../internal/sources/ps5upload) implements all of them.
+
+## Names and covers from the internet
+
+A *catalog* knows games by their id, for consoles that send no name or cover. It is only used when "Online titles and covers" is on, and what a console sends always wins. To add one, implement `Catalog` from [`internal/backup/catalog.go`](../internal/backup/catalog.go) in [`internal/lookup`](../internal/lookup) and add it to `catalogs` there. For a list on GitHub, one line and a function that reads the names are enough.

@@ -75,3 +75,23 @@ func (s *Server) findConsoles(w http.ResponseWriter, r *http.Request) (any, erro
 	}
 	return found, err
 }
+
+type lookupSetting struct {
+	Enabled bool `json:"enabled"`
+}
+
+// lookup tells whether missing names and covers are looked up online.
+func (s *Server) lookup(http.ResponseWriter, *http.Request) (any, error) {
+	return struct {
+		lookupSetting
+		Platforms []string `json:"platforms"`
+	}{lookupSetting{s.Store.Get().Lookup}, s.Backup.LookupPlatforms()}, nil
+}
+
+func (s *Server) setLookup(w http.ResponseWriter, r *http.Request) (any, error) {
+	in, err := read[lookupSetting](w, r)
+	if err != nil {
+		return nil, err
+	}
+	return done, s.Backup.SetLookup(in.Enabled)
+}

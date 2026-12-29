@@ -106,6 +106,24 @@ Keep `172.30.50.0/28`: it is the network between the containers, and the same as
 - Before a save is put back, the one on the PS5 is backed up. If that fails, nothing is replaced.
 - Saves of PS5 games and of PS4 games on a PS5 are included. Those of emulators on the PS5 are not.
 
+## Titles and covers
+
+These come from your consoles. When one sends only a game's id, or a PS5 game was deleted, Secure Save can look up the rest online. This is off until you turn on **Online titles and covers** on the Plugins page.
+
+| Console | Titles from | Covers from |
+| --- | --- | --- |
+| PS5, PS4 | [PlayStation-Titles](https://github.com/andshrew/PlayStation-Titles) | PlayStation Store, found through [game-store-catalog](https://github.com/Ephellon/game-store-catalog) |
+| PS3 | [libretro-database](https://github.com/libretro/libretro-database) | [aldostools](https://github.com/aldostools/Resources) |
+| PS2 | [PCSX2](https://github.com/PCSX2/pcsx2) | [ps2-covers](https://github.com/xlenore/ps2-covers) |
+| PS1 | [Games-Thumbnail](https://github.com/OniMock/Games-Thumbnail) | [psx-covers](https://github.com/xlenore/psx-covers) |
+| PSP | [Games-Thumbnail](https://github.com/OniMock/Games-Thumbnail) | [HexFlow-Covers](https://github.com/andiweli/HexFlow-Covers) |
+| PS Vita | [esde-vita3k](https://github.com/BinaryQuantumSoul/esde-vita3k), [libretro-database](https://github.com/libretro/libretro-database) | [HexFlow-Covers](https://github.com/andiweli/HexFlow-Covers) |
+| Xbox 360 | [x360db](https://github.com/xenia-manager/x360db) | [x360db](https://github.com/xenia-manager/x360db) |
+
+- Lists of titles are downloaded whole, so they don't show which games you have. Covers are fetched one by one, so GitHub and PlayStation's picture server can see which ones you ask for, and your address.
+- Whatever a console sends later replaces what was found online.
+- These lists are made by volunteers and don't have every game. One that isn't found is tried again after a day.
+
 ## Security
 
 - Only the web page is published. rclone's control port and restic are on a network without internet access or published ports.
