@@ -1,3 +1,5 @@
+<img src="web/public/icon.svg" alt="" width="96" />
+
 # Secure Save
 
 Keeps every version of your game saves, encrypted, on the cloud storage of your choice. It runs on your own Linux machine and works with any console that can send a file over HTTP.

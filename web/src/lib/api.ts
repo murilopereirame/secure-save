@@ -79,7 +79,7 @@ export type Save = { platform: string; game: string; profile: string; file: stri
 export type Status = {
   phase: "idle" | "collecting" | "uploading" | "moving" | "restoring"
   percent: number
-  queue: (Save & { state: "waiting" | "uploading" | "done" })[] | null
+  queue: (Save & { platform_name: string; state: "waiting" | "uploading" | "done" })[] | null
   target?: string
   error?: string
   last_run?: string
@@ -87,6 +87,7 @@ export type Status = {
 }
 export type Game = {
   platform: string
+  platform_name: string
   id: string
   name: string
   versions: number
@@ -96,7 +97,8 @@ export type Game = {
 }
 export type Version = Save & { id: string; size: number; added: number; restorable: boolean }
 export type Run = { started: string; seconds: number; saves: number; uploaded: number; error?: string }
-export type Device = { id: string; name: string; platform: string; created: string; last_seen?: string }
+export type Device = { id: string; name: string; platform: string; platform_name: string; created: string; last_seen?: string }
+export type Platform = { id: string; name: string }
 export type Option = {
   Name: string
   Help: string

@@ -49,7 +49,7 @@ type Version struct {
 }
 
 var (
-	platformPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
+	platformPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	idPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	filePattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._()\[\]-]{0,119}$`)
 )
@@ -64,7 +64,7 @@ func ValidGame(g string) bool { return idPattern.MatchString(g) && !strings.Cont
 func (s Save) Validate() error {
 	switch {
 	case !ValidPlatform(s.Platform):
-		return errors.New("platform must be 1 to 20 lower-case letters, digits or dashes")
+		return errors.New("platform must be 1 to 40 lower-case letters, digits or dashes")
 	case !ValidGame(s.Game):
 		return errors.New("game must be 1 to 64 letters, digits, dots, dashes or underscores")
 	case !ValidGame(s.Profile):

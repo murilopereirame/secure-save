@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useApi, type Game } from "@/lib/api"
-import { count, platformName } from "@/lib/format"
+import { count } from "@/lib/format"
 
 const states = {
   stored: { label: "Backed up", icon: CircleCheck, className: "" },
@@ -20,7 +20,7 @@ export function Saves({ stamp, connected }: { stamp: string; connected: boolean 
   useEffect(() => void reload(), [stamp, reload])
 
   if (!games) return <Loading error={error} />
-  const platforms = [...new Set(games.map((g) => g.platform))].sort()
+  const platforms = [...new Map(games.map((g) => [g.platform, g.platform_name]))].sort((a, b) => a[1].localeCompare(b[1]))
   const q = query.trim().toLowerCase()
   const shown = games.filter((g) => (!platform || g.platform === platform) && `${g.name} ${g.id}`.toLowerCase().includes(q))
 
@@ -30,9 +30,9 @@ export function Saves({ stamp, connected }: { stamp: string; connected: boolean 
         <h1 className="mr-auto">Saves</h1>
         {platforms.length > 1 && (
           <div role="group" aria-label="Console" className="flex flex-wrap gap-1">
-            {["", ...platforms].map((p) => (
+            {[["", "All"], ...platforms].map(([p, name]) => (
               <Button key={p} size="sm" variant={p === platform ? "secondary" : "ghost"} aria-pressed={p === platform} onClick={() => setPlatform(p)}>
-                {p ? platformName(p) : "All"}
+                {name}
               </Button>
             ))}
           </div>
@@ -58,7 +58,7 @@ export function Saves({ stamp, connected }: { stamp: string; connected: boolean 
                   <Cover game={g} className="transition-opacity group-hover:opacity-85" />
                   <span className="mt-2.5 block text-[15px] font-medium break-words underline-offset-4 group-hover:underline">{g.name}</span>
                   <span className="mt-1.5 flex items-center gap-3 text-muted-foreground">
-                    <Badge variant="secondary">{platformName(g.platform)}</Badge>
+                    <Badge variant="secondary">{g.platform_name}</Badge>
                     <span className="flex items-center gap-1" title={count(g.versions, "version")}>
                       <History className="size-4" aria-hidden />
                       {g.versions}

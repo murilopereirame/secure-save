@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 import { IconButton, Loading, useAction } from "@/components/common"
+import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -91,6 +92,9 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   return (
     <div className="flex min-h-screen">
       <nav aria-label="Main" className="sticky top-0 flex h-screen w-14 flex-none flex-col items-center gap-1 border-r bg-sidebar py-2.5">
+        <a href="#/" aria-label="Secure Save" title="Secure Save" className="mb-2 rounded-md">
+          <Logo className="size-9" />
+        </a>
         {nav.map((n) => {
           const on = n.path === page || (page === "game" && n.path === "")
           return (
