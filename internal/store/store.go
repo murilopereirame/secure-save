@@ -67,6 +67,7 @@ type State struct {
 	Sources       map[string]map[string]string `json:"sources,omitempty"`   // source id to its settings
 	Games         map[string]string            `json:"games,omitempty"`     // "platform/game" to its name
 	Platforms     map[string]string            `json:"platforms,omitempty"` // platform id to its name, as typed
+	Lookup        bool                         `json:"lookup,omitempty"`    // look up missing names and covers online
 	Runs          []Run                        `json:"runs,omitempty"`
 }
 

@@ -53,6 +53,7 @@ type Config struct {
 	ResticBin string
 	DataDir   string
 	Sources   []Source
+	Catalogs  []Catalog
 }
 
 // Service stores versions and brings them back.
@@ -95,7 +96,7 @@ func New(c Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, d := range []string{"cache", "covers"} {
+	for _, d := range []string{"cache", "covers/online"} {
 		if err := os.MkdirAll(filepath.Join(c.DataDir, d), 0o700); err != nil {
 			return nil, err
 		}
@@ -505,6 +506,9 @@ type Game struct {
 	Saved        time.Time `json:"saved"`
 	Status       string    `json:"status"` // stored, waiting or uploading
 	Cover        bool      `json:"cover"`
+
+	named    bool // has a name, not just an id
+	ownCover bool // the cover came from the console
 }
 
 // Games lists every game, the one saved last first.
@@ -515,11 +519,12 @@ func (s *Service) Games() ([]Game, error) {
 		g := games[sv.GameKey()]
 		if g == nil {
 			g = &Game{Platform: sv.Platform, PlatformName: PlatformName(st.Platforms, sv.Platform), ID: sv.Game, Name: st.Games[sv.GameKey()], Status: "stored"}
-			if g.Name == "" {
+			g.named = g.Name != ""
+			if !g.named {
 				g.Name = sv.Game
 			}
-			_, err := os.Stat(s.coverPath(sv.Platform, sv.Game))
-			g.Cover = err == nil
+			g.ownCover = exists(s.coverPath(sv.Platform, sv.Game))
+			g.Cover = g.ownCover || exists(s.foundCoverPath(sv.Platform, sv.Game))
 			games[sv.GameKey()] = g
 		}
 		if sv.Saved.After(g.Saved) {
@@ -553,6 +558,11 @@ func (s *Service) Games() ([]Game, error) {
 		return strings.Compare(a.Platform+a.ID, b.Platform+b.ID)
 	})
 	return list, nil
+}
+
+func exists(file string) bool {
+	_, err := os.Stat(file)
+	return err == nil
 }
 
 // Versions lists stored versions, newest first. Empty arguments match everything.
@@ -853,15 +863,20 @@ func (s *Service) EncryptionPassword() (string, error) {
 
 // SetName remembers what a game is called.
 func (s *Service) SetName(platform, game, name string) error {
-	name = strings.TrimSpace(strings.ToValidUTF8(name, ""))
-	if r := []rune(name); len(r) > 120 {
-		name = string(r[:120])
-	}
+	name = cleanName(name)
 	key := Save{Platform: platform, Game: game}.GameKey()
 	if name == "" || s.Store.Get().Games[key] == name {
 		return nil
 	}
 	return s.setNames(map[string]string{key: name})
+}
+
+func cleanName(name string) string {
+	name = strings.TrimSpace(strings.ToValidUTF8(name, ""))
+	if r := []rune(name); len(r) > 120 {
+		name = string(r[:120])
+	}
+	return name
 }
 
 func (s *Service) setNames(names map[string]string) error {
@@ -884,7 +899,14 @@ func (s *Service) Cover(platform, game string) ([]byte, string, error) {
 		return nil, "", os.ErrNotExist
 	}
 	b, err := os.ReadFile(s.coverPath(platform, game))
+	if errors.Is(err, os.ErrNotExist) {
+		b, err = os.ReadFile(s.foundCoverPath(platform, game))
+	}
 	return b, http.DetectContentType(b), err
+}
+
+func isPicture(b []byte) bool {
+	return slices.Contains([]string{"image/png", "image/jpeg", "image/webp"}, http.DetectContentType(b))
 }
 
 // SetCover keeps a picture of a game.
@@ -892,7 +914,7 @@ func (s *Service) SetCover(platform, game string, picture []byte) error {
 	if !ValidPlatform(platform) || !ValidGame(game) {
 		return errors.New("bad game id")
 	}
-	if !slices.Contains([]string{"image/png", "image/jpeg", "image/webp"}, http.DetectContentType(picture)) {
+	if !isPicture(picture) {
 		return errors.New("a cover must be a PNG, JPEG or WebP picture")
 	}
 	return os.WriteFile(s.coverPath(platform, game), picture, 0o600)
@@ -901,7 +923,7 @@ func (s *Service) SetCover(platform, game string, picture []byte) error {
 func (s *Service) keepNames(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	last := map[string]time.Time{}
+	last, next := map[string]time.Time{}, map[string]time.Time{}
 	for {
 		for _, src := range s.Sources {
 			id := src.Info().ID
@@ -909,6 +931,7 @@ func (s *Service) keepNames(ctx context.Context) {
 				last[id] = time.Now()
 			}
 		}
+		s.lookUp(ctx, next) // after the consoles, which know best
 		select {
 		case <-ctx.Done():
 			return
@@ -940,7 +963,7 @@ func (s *Service) learn(ctx context.Context, platform string, lib Library) error
 	}
 	missing := false
 	for _, g := range games {
-		if g.Platform != platform || g.Cover {
+		if g.Platform != platform || g.ownCover {
 			continue
 		}
 		if b, err := lib.Cover(ctx, g.ID); err != nil || s.SetCover(g.Platform, g.ID, b) != nil {

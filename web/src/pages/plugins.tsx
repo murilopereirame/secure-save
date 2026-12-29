@@ -1,10 +1,11 @@
-import { Pencil, Plus, Puzzle, Radar } from "lucide-react"
+import { Globe, Pencil, Plus, Puzzle, Radar } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { Field, IconButton, Loading, Panel, Problem, useAction } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { api, problem, useApi, type Found, type Source } from "@/lib/api"
+import { Switch } from "@/components/ui/switch"
+import { api, problem, useApi, type Found, type Lookup, type Source } from "@/lib/api"
 
 export function Plugins() {
   const { data: sources, error, reload } = useApi<Source[]>("/api/sources", 15000)
@@ -18,8 +19,33 @@ export function Plugins() {
         {sources.map((s) => (
           <SourceCard key={s.id} source={s} onSaved={reload} />
         ))}
+        <LookupCard />
       </div>
     </div>
+  )
+}
+
+const list = new Intl.ListFormat("en")
+
+function LookupCard() {
+  const { data: lookup, error, reload } = useApi<Lookup>("/api/lookup")
+  const { busy, run } = useAction()
+  const change = (enabled: boolean) => run("save", () => api("PUT", "/api/lookup", { enabled }).then(reload))
+  return (
+    <Panel aria-labelledby="lookup" className="flex items-center gap-4 px-6 py-5">
+      <Globe className="size-5 flex-none" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <h2 id="lookup" className="text-base font-semibold">
+          Online titles and covers
+        </h2>
+        <p id="lookup-about" className="text-muted-foreground">
+          Finds titles and covers that your consoles didn't send. GitHub, PlayStation, Nintendo and Steam can see which covers are fetched.
+        </p>
+        {lookup && <p className="mt-2 text-[13px] text-muted-foreground">Works for {list.format(lookup.platforms)}.</p>}
+        <Problem>{error}</Problem>
+      </div>
+      {lookup && <Switch checked={lookup.enabled} disabled={!!busy} onCheckedChange={change} aria-labelledby="lookup" aria-describedby="lookup-about" />}
+    </Panel>
   )
 }
 

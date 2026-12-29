@@ -106,6 +106,29 @@ Keep `172.30.50.0/28`: it is the network between the containers, and the same as
 - Before a save is put back, the one on the PS5 is backed up. If that fails, nothing is replaced.
 - Saves of PS5 games and of PS4 games on a PS5 are included. Those of emulators on the PS5 are not.
 
+## Titles and covers
+
+These come from your consoles. When one sends only a game's id, or a PS5 game was deleted, Secure Save can look up the rest online. This is off until you turn on **Online titles and covers** on the Plugins page.
+
+| Console | Titles from | Covers from |
+| --- | --- | --- |
+| PS5, PS4 | [PlayStation-Titles](https://github.com/andshrew/PlayStation-Titles) | PlayStation Store, found through [game-store-catalog](https://github.com/Ephellon/game-store-catalog) |
+| PS3 | [libretro-database](https://github.com/libretro/libretro-database) | [aldostools](https://github.com/aldostools/Resources) |
+| PS2 | [PCSX2](https://github.com/PCSX2/pcsx2) | [ps2-covers](https://github.com/xlenore/ps2-covers) |
+| PS1 | [Games-Thumbnail](https://github.com/OniMock/Games-Thumbnail) | [psx-covers](https://github.com/xlenore/psx-covers) |
+| PSP | [Games-Thumbnail](https://github.com/OniMock/Games-Thumbnail) | [HexFlow-Covers](https://github.com/andiweli/HexFlow-Covers) |
+| PS Vita | [esde-vita3k](https://github.com/BinaryQuantumSoul/esde-vita3k), [libretro-database](https://github.com/libretro/libretro-database) | [HexFlow-Covers](https://github.com/andiweli/HexFlow-Covers) |
+| Xbox | [xbox-covers](https://github.com/igiteam/xbox-covers), [MobCat's list](https://github.com/MobCat/MobCats-original-xbox-game-list) | [xbox-covers](https://github.com/igiteam/xbox-covers) |
+| Xbox 360 | [x360db](https://github.com/xenia-manager/x360db) | [x360db](https://github.com/xenia-manager/x360db) |
+| GameCube, Wii, N64, NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive | [libretro-database](https://github.com/libretro/libretro-database) | [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) |
+| PC | Steam, through [game-store-catalog](https://github.com/Ephellon/game-store-catalog) | Steam |
+| Switch | [titledb](https://github.com/blawar/titledb) | Nintendo eShop, found through [titledb](https://github.com/blawar/titledb) |
+
+- Lists of titles are downloaded whole, so they don't show which games you have. Covers are fetched one by one, so GitHub and the picture servers of PlayStation, Nintendo and Steam can see which ones you ask for, and your address.
+- Games are found by the console's own id, such as `SLUS-20312` or `RMGE01`. NES, SNES, Game Boy, Game Boy Color and Mega Drive games have no such id, so they are found by name, such as `Super-Metroid`. PC games are found by Steam number or by name.
+- Whatever a console sends later replaces what was found online.
+- These lists are made by volunteers and don't have every game. One that isn't found is tried again after a week. The Switch list is the largest, a download of 28 MB.
+
 ## Security
 
 - Only the web page is published. rclone's control port and restic are on a network without internet access or published ports.

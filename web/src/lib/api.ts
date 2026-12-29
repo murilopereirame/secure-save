@@ -126,3 +126,4 @@ export type Source = {
   fields: { key: string; label: string; value: string; placeholder?: string; number?: boolean; min?: number; max?: number; find?: boolean }[] | null
 }
 export type Found = { value: string; name: string }
+export type Lookup = { enabled: boolean; platforms: string[] }

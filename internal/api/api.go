@@ -92,6 +92,9 @@ func (s *Server) Handler() http.Handler {
 	user("PUT /api/sources/{id}", s.configureSource)
 	user("POST /api/sources/{id}/find", s.findConsoles)
 
+	user("GET /api/lookup", s.lookup)
+	user("PUT /api/lookup", s.setLookup)
+
 	device("GET /api/v1/ping", s.devicePing)
 	device("GET /api/v1/saves", s.deviceList)
 	device("PUT /api/v1/saves/{game}/{profile}/{file}", s.deviceSend)

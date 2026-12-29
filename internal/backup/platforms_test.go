@@ -10,6 +10,8 @@ func TestParsePlatform(t *testing.T) {
 		"Neo Geo (AES)":   {"neo-geo-aes", "Neo Geo (AES)"},
 		"xbox 360":        {"xbox360", "Xbox 360"},
 		"xbox360":         {"xbox360", "Xbox 360"},
+		"GBA":             {"game-boy-advance", "Game Boy Advance"},
+		"Super Nintendo":  {"snes", "SNES"},
 		"ps vita":         {"vita", "PS Vita"},
 	} {
 		got, err := ParsePlatform(typed)
@@ -33,5 +35,17 @@ func TestPlatformName(t *testing.T) {
 		if got := PlatformName(names, id); got != want {
 			t.Errorf("%s: %q, wanted %q", id, got, want)
 		}
+	}
+}
+
+func TestPlatformsOnce(t *testing.T) {
+	n := 0
+	for _, p := range Platforms(map[string]string{"snes": "Snes", "steam-deck": "Steam Deck"}) {
+		if p.ID == "snes" || p.ID == "steam-deck" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("%d entries for two platforms", n)
 	}
 }
