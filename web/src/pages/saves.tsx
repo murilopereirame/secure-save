@@ -57,15 +57,17 @@ export function Saves({ stamp, connected }: { stamp: string; connected: boolean 
                 <a href={`#/game/${g.platform}/${g.id}`} className="group block rounded-[10px]">
                   <Cover game={g} className="transition-opacity group-hover:opacity-85" />
                   <span className="mt-2.5 block text-[15px] font-medium break-words underline-offset-4 group-hover:underline">{g.name}</span>
-                  <span className="mt-1.5 flex items-center gap-3 text-muted-foreground">
+                  <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
                     <Badge variant="secondary">{g.platform_name}</Badge>
-                    <span className="flex items-center gap-1" title={count(g.versions, "version")}>
-                      <History className="size-4" aria-hidden />
-                      {g.versions}
-                      <span className="sr-only">{g.versions === 1 ? "version" : "versions"}</span>
-                    </span>
-                    <span title={s.label}>
-                      <s.icon className={`size-4 ${s.className}`} aria-label={s.label} />
+                    <span className="flex items-center gap-3">
+                      <span className="flex items-center gap-1" title={count(g.versions, "version")}>
+                        <History className="size-4" aria-hidden />
+                        {g.versions}
+                        <span className="sr-only">{g.versions === 1 ? "version" : "versions"}</span>
+                      </span>
+                      <span title={s.label}>
+                        <s.icon className={`size-4 ${s.className}`} aria-label={s.label} />
+                      </span>
                     </span>
                   </span>
                 </a>
