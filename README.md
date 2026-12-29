@@ -25,6 +25,7 @@ The page comes in neutral, blue and green, each in light and dark. It starts in 
 | Saves | ![Saves, light](docs/screenshots/saves-light.png) | ![Saves, dark](docs/screenshots/saves-dark.png) |
 | Versions of a game | ![Versions of a game, light](docs/screenshots/versions-light.png) | ![Versions of a game, dark](docs/screenshots/versions-dark.png) |
 | Consoles | ![Consoles, light](docs/screenshots/consoles-light.png) | ![Consoles, dark](docs/screenshots/consoles-dark.png) |
+| Plugins | ![Plugins, light](docs/screenshots/plugins-light.png) | ![Plugins, dark](docs/screenshots/plugins-dark.png) |
 | Cloud storage | ![Cloud storage, light](docs/screenshots/storage-light.png) | ![Cloud storage, dark](docs/screenshots/storage-dark.png) |
 | On a phone | <img src="docs/screenshots/phone-light.png" alt="Saves on a phone, light" width="260" /> | <img src="docs/screenshots/phone-dark.png" alt="Saves on a phone, dark" width="260" /> |
 
