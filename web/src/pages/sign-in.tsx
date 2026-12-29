@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { Field, Problem } from "@/components/common"
+import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card"
 import { api, problem } from "@/lib/api"
@@ -28,6 +29,7 @@ export function SignIn({ setup, onDone }: { setup: boolean; onDone: () => void }
     <main className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
+          <Logo className="mb-2 size-12" />
           <h1 className="text-xl">{setup ? "Create your account" : "Secure Save"}</h1>
           {setup && (
             <CardDescription>
