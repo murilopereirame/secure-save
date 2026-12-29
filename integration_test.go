@@ -167,7 +167,7 @@ func TestEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc := &rclone.Client{URL: "http://" + rcAddr, User: "app", Pass: "rcpass", HTTP: http.DefaultClient}
-	ps5 := &ps5upload.Source{Client: &ps5upload.Client{URL: engine.URL, HTTP: http.DefaultClient}, Store: st}
+	ps5 := &ps5upload.Source{HTTP: http.DefaultClient, Store: st}
 	svc, err := backup.New(backup.Config{Store: st, Rclone: rc, ServeHost: "127.0.0.1", ResticBin: "restic", DataDir: t.TempDir(), Sources: []backup.Source{shelf, ps5}})
 	if err != nil {
 		t.Fatal(err)
@@ -319,16 +319,17 @@ func TestEverything(t *testing.T) {
 		t.Fatalf("%+v", sources)
 	}
 	var found []backup.Found
-	me.call(200, "POST", "/api/sources/ps5upload/find", nil, &found)
+	me.call(200, "POST", "/api/sources/ps5upload/find", map[string]string{"url": engine.URL}, &found)
 	if len(found) != 1 || found[0].Name != "PS5-123" {
 		t.Fatalf("%+v", found)
 	}
 	me.call(404, "POST", "/api/sources/shelf/find", nil, nil)
-	me.call(400, "PUT", "/api/sources/ps5upload", map[string]string{"console": "8.8.8.8", "interval": "10"}, nil)
+	me.call(400, "PUT", "/api/sources/ps5upload", map[string]string{"url": engine.URL, "console": "8.8.8.8", "interval": "10"}, nil)
+	me.call(400, "PUT", "/api/sources/ps5upload", map[string]string{"url": "ftp://x", "console": "192.168.1.50", "interval": "10"}, nil)
 	console.with(func() { console.Off = true })
-	me.call(502, "PUT", "/api/sources/ps5upload", map[string]string{"console": "192.168.1.50", "interval": "10"}, nil)
+	me.call(502, "PUT", "/api/sources/ps5upload", map[string]string{"url": engine.URL, "console": "192.168.1.50", "interval": "10"}, nil)
 	console.with(func() { console.Off = false })
-	me.call(200, "PUT", "/api/sources/ps5upload", map[string]string{"console": "192.168.1.50", "interval": "10"}, nil)
+	me.call(200, "PUT", "/api/sources/ps5upload", map[string]string{"url": engine.URL, "console": "192.168.1.50", "interval": "10"}, nil)
 	me.call(200, "POST", "/api/backup", nil, nil)
 	eventually(t, "the PS5 save", func() bool { return len(game("ps5/PPSA01234").Versions) == 1 })
 	eventually(t, "the other service's save", func() bool { return len(game("ps3/BLES00001").Versions) == 1 })

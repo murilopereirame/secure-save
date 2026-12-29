@@ -64,7 +64,8 @@ type Field struct {
 
 // Finder is a Configurable that can look for consoles on the network.
 type Finder interface {
-	Find(ctx context.Context) ([]Found, error)
+	// Find gets the values as typed so far, which may not be saved yet.
+	Find(ctx context.Context, values map[string]string) ([]Found, error)
 }
 
 // Found is a console on the network. Value goes in the field marked Find.

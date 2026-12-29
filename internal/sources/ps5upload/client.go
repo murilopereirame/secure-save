@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/murilopereirame/secure-save/internal/backup"
 )
 
 // Client is a ps5upload engine.
@@ -21,7 +24,7 @@ type Client struct {
 }
 
 var (
-	errOffline = errors.New("ps5upload is not answering")
+	errOffline = errors.New("no answer from ps5upload: check its address, and that it is running")
 	errConsole = errors.New("the PS5 is not answering: turn it on, with the ps5upload payload running")
 )
 
@@ -45,6 +48,10 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		if context.Cause(ctx) == context.Canceled {
 			return nil, ctx.Err()
 		}
+		if errors.Is(err, errNotHome) {
+			return nil, backup.Invalid("the address of ps5upload must be on your home network")
+		}
+		slog.Info("no answer from ps5upload", "error", err)
 		return nil, errOffline
 	}
 	if res.StatusCode == http.StatusOK {

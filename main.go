@@ -29,7 +29,7 @@ import (
 //go:embed all:web/dist
 var web embed.FS
 
-// available lists the services saves can be pulled from. Each returns nil when it isn't turned on.
+// available lists the services saves can be pulled from. They are set up on the web page.
 var available = []func(*store.Store) backup.Source{
 	ps5upload.New,
 }
@@ -89,10 +89,7 @@ func run() error {
 
 	var sources []backup.Source
 	for _, make := range available {
-		if src := make(st); src != nil {
-			sources = append(sources, src)
-			slog.Info("pulling saves", "source", src.Info().ID)
-		}
+		sources = append(sources, make(st))
 	}
 
 	svc, err := backup.New(backup.Config{

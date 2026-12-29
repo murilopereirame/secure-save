@@ -180,7 +180,7 @@ function SourceForm({ source, onClose, onSaved }: { source: Source; onClose: () 
 
   const find = (key: string) =>
     run("find", async () => {
-      const all = await api<Found[]>("POST", `/api/sources/${source.id}/find`)
+      const all = await api<Found[]>("POST", `/api/sources/${source.id}/find`, values)
       setFound(all)
       if (all.length === 1) set(key, all[0].value)
     })

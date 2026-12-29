@@ -35,18 +35,12 @@ Google Drive, OneDrive, Dropbox and a few others ask for a token. The page shows
 
 ## Add a PS5
 
-Secure Save can pull saves from [ps5upload](https://github.com/phantomptr/ps5upload). Set `PS5UPLOAD_URL` for the app to turn this on, then open the Consoles page and connect your PS5.
+Secure Save can pull saves from [ps5upload](https://github.com/phantomptr/ps5upload). Open the Consoles page, choose PlayStation 5, and enter the addresses of ps5upload and of your PS5. If you already run ps5upload somewhere on your home network, that is all: add the address of your Secure Save server to its `PS5UPLOAD_ALLOW_IP`.
 
 This example runs ps5upload next to Secure Save, with its own address on your home network so it can find the console. The server must be **wired** to your router, because this kind of network (macvlan) does not work over most Wi-Fi. Run `mkdir -p data/ps5upload`, save this as `compose.override.yaml`, which Compose picks up by itself, and run `docker compose up -d`:
 
 ```yaml
 services:
-  app:
-    environment:
-      PS5UPLOAD_URL: http://ps5upload:19113
-    depends_on:
-      - ps5upload
-
   ps5upload:
     image: ghcr.io/phantomptr/ps5upload-engine-webui:latest
     restart: unless-stopped
@@ -72,6 +66,8 @@ networks:
           gateway: 192.168.1.1
 ```
 
+On the Consoles page, ps5upload's address is then `http://ps5upload:19113`, which is already filled in.
+
 Change these to match your network. `ip -4 route` on the server shows the first three:
 
 | In the example | What it is |
@@ -84,7 +80,7 @@ Change these to match your network. `ip -4 route` on the server shows the first 
 Keep `172.30.50.0/28`: it is the network between the containers, and the same as `BACKEND_SUBNET` in `.env`.
 
 - ps5upload has no password. Anyone on your home network can open it at `http://<its address>:19113`.
-- The server itself can't reach that address. That is how macvlan works, and other devices can.
+- The server itself, Secure Save included, can't reach that address. That is how macvlan works. Other devices can, and Secure Save uses `http://ps5upload:19113` instead.
 - Secure Save talks to ps5upload only over HTTP, and pulls changed saves every 10 minutes unless you choose otherwise. Close the game first: a save that is in use, or was written in the last 3 minutes, waits for the next round.
 - Before a save is put back, the one on the PS5 is backed up. If that fails, nothing is replaced.
 - Saves of PS5 games and of PS4 games on a PS5 are included. Those of emulators on the PS5 are not.

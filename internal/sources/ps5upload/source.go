@@ -3,20 +3,23 @@ package ps5upload
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
-	"os"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/murilopereirame/secure-save/internal/backup"
@@ -25,6 +28,7 @@ import (
 
 const (
 	id           = "ps5upload"
+	defaultURL   = "http://ps5upload:19113"
 	defaultEvery = 10 // minutes
 	// settled is how long a save must be left alone before it counts as complete, as in ps5upload.
 	settled = 3 * time.Minute
@@ -32,8 +36,8 @@ const (
 
 // Source backs up the saves on a PS5.
 type Source struct {
-	Client *Client
-	Store  *store.Store
+	HTTP  *http.Client
+	Store *store.Store
 
 	mu     sync.Mutex
 	asked  time.Time
@@ -51,22 +55,60 @@ var (
 	// PS5 saves, and those of PS4 games on a PS5. Emulators keep theirs elsewhere.
 	folderPattern = regexp.MustCompile(`^/user/home/[0-9a-f]{8}/savedata(_prospero)?/[A-Z0-9]+$`)
 
+	errNotHome   = errors.New("not an address on a home network")
 	errNoConsole = errors.New("choose your PS5 first")
 	errWritten   = errors.New("the game wrote to this save while it was copied: close the game")
 )
 
-// New makes the source when PS5UPLOAD_URL is set, and nil otherwise.
+// New makes the source. It does nothing until its settings are filled in on the web page.
 func New(st *store.Store) backup.Source {
-	addr := os.Getenv("PS5UPLOAD_URL")
-	if addr == "" {
+	return &Source{HTTP: homeOnly(), Store: st}
+}
+
+// homeOnly reaches private addresses and follows no redirects: the address is typed on the web
+// page, and must not turn the server into a way to somewhere else.
+func homeOnly() *http.Client {
+	d := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		at, err := netip.ParseAddrPort(address)
+		if err != nil || !atHome(at.Addr()) {
+			return errNotHome
+		}
 		return nil
+	}}
+	return &http.Client{
+		Transport:     &http.Transport{DialContext: d.DialContext, IdleConnTimeout: time.Minute},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Source{Client: &Client{URL: addr, HTTP: &http.Client{}}, Store: st}
+}
+
+var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+func atHome(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsPrivate() || tailnet.Contains(a)
+}
+
+// client talks to ps5upload at the address in the settings.
+func (s *Source) client() *Client {
+	return &Client{URL: cmp.Or(s.Store.Source(id)["url"], defaultURL), HTTP: s.HTTP}
+}
+
+// address checks what was typed as ps5upload's address.
+func address(typed string) (string, error) {
+	typed = strings.TrimSpace(typed)
+	if typed != "" && !strings.Contains(typed, "://") {
+		typed = "http://" + typed
+	}
+	u, err := url.Parse(typed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", backup.Invalid("enter ps5upload's address, such as " + defaultURL)
+	}
+	return strings.TrimRight(typed, "/"), nil
 }
 
 // Info implements backup.Source.
 func (s *Source) Info() backup.Info {
-	return backup.Info{ID: id, Name: "PlayStation 5", Platform: "ps5", Help: "Turn the PS5 on, with the ps5upload payload running on it."}
+	return backup.Info{ID: id, Name: "PlayStation 5", Platform: "ps5", Help: "Saves are read through ps5upload. Turn the PS5 on, with the ps5upload payload running on it."}
 }
 
 func (s *Source) console() (string, error) {
@@ -87,20 +129,27 @@ func (s *Source) every() int {
 func (s *Source) Settings(ctx context.Context) backup.Settings {
 	ip, _ := s.console()
 	out := backup.Settings{Ready: ip != "", Fields: []backup.Field{
-		{Key: "console", Label: "Address", Value: ip, Placeholder: "192.168.1.50", Find: true},
+		{Key: "url", Label: "ps5upload address", Value: s.client().URL, Placeholder: defaultURL},
+		{Key: "console", Label: "PS5 address", Value: ip, Placeholder: "192.168.1.50", Find: true},
 		{Key: "interval", Label: "Look for new saves every (minutes)", Value: strconv.Itoa(s.every()), Number: true, Min: 5, Max: 1440},
 	}}
 	if out.Ready {
 		out.Summary = fmt.Sprintf("%s, through ps5upload, every %d minutes", ip, s.every())
 	}
-	if err := s.Client.Alive(ctx); err != nil {
-		out.Error = err.Error()
+	if out.Ready {
+		if err := s.client().Alive(ctx); err != nil {
+			out.Error = err.Error()
+		}
 	}
 	return out
 }
 
 // Configure backs up the PS5 at the given address from now on.
 func (s *Source) Configure(ctx context.Context, values map[string]string) error {
+	at, err := address(values["url"])
+	if err != nil {
+		return err
+	}
 	ip, err := netip.ParseAddr(strings.TrimSpace(values["console"]))
 	if err != nil || !ip.Is4() || !ip.IsPrivate() {
 		return backup.Invalid("enter your PS5's address on your home network, such as 192.168.1.50")
@@ -109,13 +158,13 @@ func (s *Source) Configure(ctx context.Context, values map[string]string) error 
 	if err != nil || every < 5 || every > 1440 {
 		return backup.Invalid("choose between 5 minutes and a day")
 	}
-	if _, err := s.Client.Saves(ctx, ip.String()); err != nil {
+	if _, err := (&Client{URL: at, HTTP: s.HTTP}).Saves(ctx, ip.String()); err != nil {
 		return atConsole(err)
 	}
 	s.mu.Lock()
 	s.asked, s.offers = time.Time{}, nil
 	s.mu.Unlock()
-	return s.Store.SetSource(id, map[string]string{"console": ip.String(), "interval": strconv.Itoa(every)})
+	return s.Store.SetSource(id, map[string]string{"url": at, "console": ip.String(), "interval": strconv.Itoa(every)})
 }
 
 // atConsole tells a console that is off from other trouble.
@@ -128,9 +177,13 @@ func atConsole(err error) error {
 	return err
 }
 
-// Find looks for a PS5 on the network.
-func (s *Source) Find(ctx context.Context) ([]backup.Found, error) {
-	all, err := s.Client.Discover(ctx)
+// Find looks for a PS5 on the network, through the ps5upload that was typed.
+func (s *Source) Find(ctx context.Context, values map[string]string) ([]backup.Found, error) {
+	at, err := address(values["url"])
+	if err != nil {
+		return nil, err
+	}
+	all, err := (&Client{URL: at, HTTP: s.HTTP}).Discover(ctx)
 	var out []backup.Found
 	for _, c := range all {
 		if c.Likely || c.Ready {
@@ -151,10 +204,10 @@ func (s *Source) Offers(ctx context.Context, now bool) ([]backup.Offer, error) {
 	if !now && time.Since(s.asked) < time.Duration(s.every())*time.Minute {
 		return s.offers, nil
 	}
-	saves, err := s.Client.Saves(ctx, ip)
+	saves, err := s.client().Saves(ctx, ip)
 	var running map[string]bool
 	if err == nil {
-		running, err = s.Client.Running(ctx, ip)
+		running, err = s.client().Running(ctx, ip)
 	}
 	if err != nil {
 		if err = atConsole(err); err == errConsole && !now {
@@ -201,7 +254,7 @@ func (s *Source) open(ctx context.Context, ip string, e entry) (io.ReadCloser, e
 	if len(files) == 0 {
 		return nil, errors.New("the save is empty")
 	}
-	note, err := s.Client.Note(ctx, ip, uint32(e.User))
+	note, err := s.client().Note(ctx, ip, uint32(e.User))
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +277,7 @@ func (s *Source) pack(ctx context.Context, ip string, e entry, root string, file
 		if err != nil {
 			return err
 		}
-		content, err := s.Client.Read(ctx, ip, root+"/"+f.Name)
+		content, err := s.client().Read(ctx, ip, root+"/"+f.Name)
 		if err != nil {
 			return err
 		}
@@ -242,7 +295,7 @@ func (s *Source) pack(ctx context.Context, ip string, e entry, root string, file
 	if err != nil {
 		return err
 	}
-	running, err := s.Client.Running(ctx, ip)
+	running, err := s.client().Running(ctx, ip)
 	if err != nil {
 		return err
 	}
@@ -256,7 +309,7 @@ func (s *Source) pack(ctx context.Context, ip string, e entry, root string, file
 // sce_sys folder. Some games wrap theirs in folders of their own.
 func (s *Source) contents(ctx context.Context, ip, folder string) (root string, files []file, err error) {
 	for range 4 {
-		all, err := s.Client.List(ctx, ip, folder)
+		all, err := s.client().List(ctx, ip, folder)
 		if err != nil {
 			return "", nil, err
 		}
@@ -276,7 +329,7 @@ func (s *Source) contents(ctx context.Context, ip, folder string) (root string, 
 			continue
 		}
 		if len(files) > 0 && slices.Contains(folders, "sce_sys") {
-			system, err := s.Client.List(ctx, ip, folder+"/sce_sys")
+			system, err := s.client().List(ctx, ip, folder+"/sce_sys")
 			if err != nil {
 				return "", nil, err
 			}
@@ -299,7 +352,7 @@ func (s *Source) Names(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.Client.Titles(ctx, ip)
+	return s.client().Titles(ctx, ip)
 }
 
 // Cover fetches a game's picture from the console.
@@ -308,7 +361,7 @@ func (s *Source) Cover(ctx context.Context, game string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.Client.Cover(ctx, ip, game)
+	return s.client().Cover(ctx, ip, game)
 }
 
 // Restore puts a version back on the PS5.
@@ -317,7 +370,7 @@ func (s *Source) Restore(ctx context.Context, v backup.Version, content func(io.
 	if err != nil {
 		return err
 	}
-	saves, err := s.Client.Saves(ctx, ip)
+	saves, err := s.client().Saves(ctx, ip)
 	if err != nil {
 		return atConsole(err)
 	}
@@ -327,7 +380,7 @@ func (s *Source) Restore(ctx context.Context, v backup.Version, content func(io.
 	if i < 0 {
 		return errors.New("the PS5 has no save of this game for that user yet: start the game once and save, then try again")
 	}
-	running, err := s.Client.Running(ctx, ip)
+	running, err := s.client().Running(ctx, ip)
 	if err != nil {
 		return atConsole(err)
 	}
@@ -337,15 +390,15 @@ func (s *Source) Restore(ctx context.Context, v backup.Version, content func(io.
 	if !quiet(saves[i]) {
 		return fmt.Errorf("the save on the PS5 was written less than %d minutes ago and is not backed up yet: try again in a moment", int(settled.Minutes()))
 	}
-	upload, file, err := s.Client.Upload(ctx, v.File, content)
+	upload, file, err := s.client().Upload(ctx, v.File, content)
 	if err != nil {
 		return err
 	}
-	if err := s.Client.Restore(ctx, ip, saves[i], file); err != nil {
+	if err := s.client().Restore(ctx, ip, saves[i], file); err != nil {
 		// The upload stays: ps5upload keeps the save it was replacing next to it, for a week.
 		return err
 	}
-	if err := s.Client.Discard(ctx, upload); err != nil {
+	if err := s.client().Discard(ctx, upload); err != nil {
 		slog.Warn("ps5upload kept an uploaded file", "error", err)
 	}
 	return nil

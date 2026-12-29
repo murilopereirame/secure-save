@@ -60,12 +60,16 @@ func (s *Server) configureSource(w http.ResponseWriter, r *http.Request) (any, e
 	return done, src.Configure(r.Context(), values)
 }
 
-func (s *Server) findConsoles(_ http.ResponseWriter, r *http.Request) (any, error) {
+func (s *Server) findConsoles(w http.ResponseWriter, r *http.Request) (any, error) {
 	src, err := sourceAs[backup.Finder](s, r)
 	if err != nil {
 		return nil, err
 	}
-	found, err := src.Find(r.Context())
+	values, err := read[map[string]string](w, r)
+	if err != nil {
+		return nil, err
+	}
+	found, err := src.Find(r.Context(), values)
 	if found == nil {
 		found = []backup.Found{}
 	}
