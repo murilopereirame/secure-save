@@ -1,0 +1,53 @@
+name: secure-save
+
+services:
+  app:
+    image: ${APP_IMAGE:-ghcr.io/murilopereirame/secure-save:latest}
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on:
+      - rclone
+    environment:
+      APP_SECRET: ${APP_SECRET:?run ./setup.sh}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      RCLONE_RC_USER: app
+      RCLONE_RC_PASS: ${RCLONE_RC_PASS:?run ./setup.sh}
+    volumes:
+      - ./data/app:/data
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8080}:8080"
+    networks:
+      - backend
+      - web
+
+  rclone:
+    image: rclone/rclone:latest
+    restart: unless-stopped
+    user: "1000:1000"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        grep -qs '^RCLONE_ENCRYPT_V' "$$RCLONE_CONFIG" || rclone config encryption set
+        rclone config encryption check
+        exec rclone rcd --rc-addr=:5572
+    environment:
+      RCLONE_CONFIG: /config/rclone/rclone.conf
+      RCLONE_CACHE_DIR: /tmp/rclone
+      RCLONE_PASSWORD_COMMAND: printenv CONFIG_PASS
+      CONFIG_PASS: ${RCLONE_CONFIG_PASS:?run ./setup.sh}
+      RCLONE_RC_USER: app
+      RCLONE_RC_PASS: ${RCLONE_RC_PASS:?run ./setup.sh}
+    volumes:
+      - ./data/rclone:/config/rclone
+    networks:
+      - backend
+      - internet
+
+networks:
+  backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BACKEND_SUBNET:-172.30.50.0/28}
+  internet:
+  web:

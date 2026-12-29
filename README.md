@@ -1,0 +1,74 @@
+# Secure Save
+
+Keeps every version of your game saves, encrypted, on the cloud storage of your choice. It runs on your own Linux machine and works with any console that can send a file over HTTP.
+
+- **Any console.** Each one gets its own key and sends its saves to a [small HTTP API](docs/api.md). A PS5 can be added through [ps5upload](https://github.com/phantomptr/ps5upload).
+- **Any provider.** Storage is set up on the web page, using [rclone](https://rclone.org). You can move to another provider later: every version is copied and checked before the switch, and the old copy is left alone.
+- **Encrypted.** Saves are stored with [restic](https://restic.net), so the provider only sees encrypted data.
+
+## Install
+
+You need Linux with Docker Compose 2.20 or newer. Run these as the user with id 1000, which the containers also use:
+
+```sh
+git clone https://github.com/murilopereirame/secure-save
+cd secure-save
+./setup.sh
+docker compose up -d
+docker compose logs app
+```
+
+The last command shows a setup code. Open `http://<your server>:8080`, enter the code to create your account, then connect your storage and add a console.
+
+Afterwards, do two things:
+
+1. On the Cloud storage page, download the **recovery sheet** and keep it away from the server. Without the encryption password on it, nobody can open your backups.
+2. Keep a copy of `.env`. It protects the settings in `./data`.
+
+To update, run `git pull && docker compose pull && docker compose up -d`.
+
+### Providers that need a browser
+
+Google Drive, OneDrive, Dropbox and a few others ask for a token. The page shows an `rclone authorize` command: run it on a computer that has a browser and [rclone](https://rclone.org/downloads/), then paste the result.
+
+## Add a PS5
+
+This runs [ps5upload](https://github.com/phantomptr/ps5upload) next to Secure Save, with its own address on your home network so it can find the console. The server must be **wired** to your router, because this kind of network (macvlan) does not work over most Wi-Fi.
+
+```sh
+./setup.sh ps5upload
+```
+
+It detects your network and then asks for `PS5UPLOAD_IP` in `.env`: a free address on your network, outside the range your router hands out. Then run `docker compose up -d`, open the Consoles page and connect your PS5.
+
+- ps5upload has no password. Anyone on your home network can open it at `http://<PS5UPLOAD_IP>:19113`.
+- The server itself can't reach that address. That is how macvlan works, and other devices can.
+- `./data/ps5upload/saves` keeps growing: ps5upload's own copies are not removed after they are backed up.
+
+## Security
+
+- Only the web page is published. rclone's control port and restic are on a network without internet access or published ports.
+- The page speaks plain HTTP. At home that is usually fine, but passwords and console keys can be read by others on the same network. Do not open the port to the internet: use a VPN, or a reverse proxy with HTTPS, and then set `COOKIE_SECURE=true` and `APP_BIND=127.0.0.1` in `.env`.
+- A console's key can send saves and read saves of the same kind of console. It can't delete anything, change settings or see other consoles.
+- Provider settings that run commands or read files on the server are not offered or accepted.
+
+## Extend it
+
+- **From a console:** a homebrew only needs the [HTTP API](docs/api.md).
+- **From the server:** for a console that can't send its own saves, add an override like `compose.ps5upload.yaml` for the service that reads it, and implement `Source` in [`internal/backup/types.go`](internal/backup/types.go). [`internal/ps5`](internal/ps5) is an example. `Restorer` and `Library` are optional, for putting saves back and for names and covers.
+
+## Develop
+
+Needs Go, Node.js, and `rclone` and `restic` for the tests.
+
+```sh
+(cd web && npm ci && npm run build)
+go test ./...
+docker build -t secure-save .
+```
+
+`APP_IMAGE=secure-save docker compose up -d` runs your own build. `npm run dev` in `web/` serves the page against an app on port 8080.
+
+## License
+
+[GPL-3.0](LICENSE). The image contains restic (BSD 2-Clause), and the page uses components from [shadcn/ui](https://ui.shadcn.com) (MIT).
