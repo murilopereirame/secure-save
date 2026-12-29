@@ -35,7 +35,7 @@ Then:
 
 1. Put it in `internal/sources/myservice`.
 2. Add `myservice.New` to `available` in `main.go`.
-3. Add a `compose.myservice.yaml` like `compose.ps5upload.yaml`, which starts the service on the `backend` network and sets `MYSERVICE_URL` for the app.
+3. Set `MYSERVICE_URL` for the app, and start the service on the `backend` network, as the [ps5upload example](../README.md#add-a-ps5) does.
 
 ## Good to know
 

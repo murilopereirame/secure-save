@@ -35,15 +35,55 @@ Google Drive, OneDrive, Dropbox and a few others ask for a token. The page shows
 
 ## Add a PS5
 
-This runs [ps5upload](https://github.com/phantomptr/ps5upload) next to Secure Save, with its own address on your home network so it can find the console. The server must be **wired** to your router, because this kind of network (macvlan) does not work over most Wi-Fi.
+Secure Save can pull saves from [ps5upload](https://github.com/phantomptr/ps5upload). Set `PS5UPLOAD_URL` for the app to turn this on, then open the Consoles page and connect your PS5.
 
-```sh
-./setup.sh ps5upload
+This example runs ps5upload next to Secure Save, with its own address on your home network so it can find the console. The server must be **wired** to your router, because this kind of network (macvlan) does not work over most Wi-Fi. Run `mkdir -p data/ps5upload`, save this as `compose.override.yaml`, which Compose picks up by itself, and run `docker compose up -d`:
+
+```yaml
+services:
+  app:
+    environment:
+      PS5UPLOAD_URL: http://ps5upload:19113
+    depends_on:
+      - ps5upload
+
+  ps5upload:
+    image: ghcr.io/phantomptr/ps5upload-engine-webui:latest
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      PS5UPLOAD_ALLOW_IP: 192.168.1.0/24,172.30.50.0/28
+      PS5UPLOAD_PKG_HOST_IP: 192.168.1.240
+    volumes:
+      - ./data/ps5upload:/data
+    networks:
+      backend:
+      lan:
+        ipv4_address: 192.168.1.240
+
+networks:
+  lan:
+    driver: macvlan
+    driver_opts:
+      parent: eth0
+    ipam:
+      config:
+        - subnet: 192.168.1.0/24
+          gateway: 192.168.1.1
 ```
 
-It detects your network and then asks for `PS5UPLOAD_IP` in `.env`: a free address on your network, outside the range your router hands out. Then run `docker compose up -d`, open the Consoles page and connect your PS5.
+Change these to match your network. `ip -4 route` on the server shows the first three:
 
-- ps5upload has no password. Anyone on your home network can open it at `http://<PS5UPLOAD_IP>:19113`.
+| In the example | What it is |
+| --- | --- |
+| `eth0` | The server's network interface |
+| `192.168.1.1` | Your router |
+| `192.168.1.0/24`, twice | Your network's range |
+| `192.168.1.240`, twice | A free address for ps5upload, outside the range your router hands out |
+
+Keep `172.30.50.0/28`: it is the network between the containers, and the same as `BACKEND_SUBNET` in `.env`.
+
+- ps5upload has no password. Anyone on your home network can open it at `http://<its address>:19113`.
 - The server itself can't reach that address. That is how macvlan works, and other devices can.
 - Secure Save talks to ps5upload only over HTTP, and pulls changed saves every 10 minutes unless you choose otherwise. Close the game first: a save that is in use, or was written in the last 3 minutes, waits for the next round.
 - Before a save is put back, the one on the PS5 is backed up. If that fails, nothing is replaced.

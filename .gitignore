@@ -3,3 +3,4 @@
 !/web/dist/.gitkeep
 /data/
 .env
+/compose.override.yaml

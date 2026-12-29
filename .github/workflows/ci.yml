@@ -41,18 +41,12 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           go test -race ./...
-      - name: Check the Compose files
+      - name: Check the Compose file
         env:
           APP_SECRET: x
           RCLONE_CONFIG_PASS: x
           RCLONE_RC_PASS: x
-          LAN_INTERFACE: eth0
-          LAN_GATEWAY: 192.168.1.1
-          LAN_SUBNET: 192.168.1.0/24
-          PS5UPLOAD_IP: 192.168.1.240
-        run: |
-          docker compose config -q
-          docker compose -f compose.yaml -f compose.ps5upload.yaml config -q
+        run: docker compose config -q
 
   image:
     needs: test
