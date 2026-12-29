@@ -9,7 +9,7 @@ X-Device-Key: ss_…
 Authorization: Bearer ss_…
 ```
 
-A key belongs to one platform, such as `xbox360` or `ps2`, and only sees that platform's saves.
+A key belongs to one platform and only sees that platform's saves. The platform is an id made from the console you typed, such as `xbox360` for "Xbox 360" or `steam-deck` for "Steam Deck". The web page shows the name as you typed it.
 
 ## Send a save
 

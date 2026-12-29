@@ -75,7 +75,8 @@ type Service struct {
 // Step is one save of the run in progress.
 type Step struct {
 	Save
-	State string `json:"state"` // waiting, uploading or done
+	PlatformName string `json:"platform_name"`
+	State        string `json:"state"` // waiting, uploading or done
 }
 
 // Status is what is going on now.
@@ -386,9 +387,10 @@ func (s *Service) upload(ctx context.Context, remote store.Remote, items []Item)
 	}
 	var total, done int64
 	steps := make([]Step, len(items))
+	platforms := s.Store.Get().Platforms
 	for i, it := range items {
 		total += it.Size
-		steps[i] = Step{Save: it.Save, State: "waiting"}
+		steps[i] = Step{Save: it.Save, PlatformName: PlatformName(platforms, it.Platform), State: "waiting"}
 	}
 	s.set(func(st *Status) { st.Phase, st.Percent, st.Queue = "uploading", 0, steps })
 	defer func() {
@@ -495,23 +497,24 @@ func (s *Service) reload(ctx context.Context, repo *restic.Repo) error {
 
 // Game is a game with at least one save.
 type Game struct {
-	Platform string    `json:"platform"`
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Versions int       `json:"versions"`
-	Saved    time.Time `json:"saved"`
-	Status   string    `json:"status"` // stored, waiting or uploading
-	Cover    bool      `json:"cover"`
+	Platform     string    `json:"platform"`
+	PlatformName string    `json:"platform_name"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Versions     int       `json:"versions"`
+	Saved        time.Time `json:"saved"`
+	Status       string    `json:"status"` // stored, waiting or uploading
+	Cover        bool      `json:"cover"`
 }
 
 // Games lists every game, the one saved last first.
 func (s *Service) Games() ([]Game, error) {
-	names := s.Store.Get().Games
+	st := s.Store.Get()
 	games := map[string]*Game{}
 	get := func(sv Save) *Game {
 		g := games[sv.GameKey()]
 		if g == nil {
-			g = &Game{Platform: sv.Platform, ID: sv.Game, Name: names[sv.GameKey()], Status: "stored"}
+			g = &Game{Platform: sv.Platform, PlatformName: PlatformName(st.Platforms, sv.Platform), ID: sv.Game, Name: st.Games[sv.GameKey()], Status: "stored"}
 			if g.Name == "" {
 				g.Name = sv.Game
 			}

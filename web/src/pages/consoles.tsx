@@ -14,8 +14,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { api, problem, useApi, type Device, type Found, type Source } from "@/lib/api"
-import { knownPlatforms, platformName, whenInText } from "@/lib/format"
+import { api, problem, useApi, type Device, type Found, type Platform, type Source } from "@/lib/api"
+import { whenInText } from "@/lib/format"
 
 export function Consoles() {
   const sources = useApi<Source[]>("/api/sources", 15000)
@@ -40,7 +40,7 @@ export function Consoles() {
             <div className="min-w-0 flex-1">
               <h2 className="text-base font-semibold break-words">{d.name}</h2>
               <p className="text-muted-foreground">
-                {platformName(d.platform)}, {d.last_seen ? `last seen ${whenInText(d.last_seen)}` : "not seen yet"}
+                {d.platform_name}, {d.last_seen ? `last seen ${whenInText(d.last_seen)}` : "not seen yet"}
               </p>
             </div>
             <IconButton icon={Trash2} label={`Remove ${d.name}`} tip="Remove" onClick={() => setRemoving(d)} />
@@ -80,15 +80,14 @@ export function Consoles() {
 
 function Add({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const [key, setKey] = useState("")
+  const { data: platforms } = useApi<Platform[]>("/api/platforms")
   const { busy, run } = useAction()
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
-    const typed = f.platform.trim().toLowerCase()
-    const platform = knownPlatforms.find(([, name]) => name.toLowerCase() === typed)?.[0] ?? typed.replace(/\s+/g, "-")
     void run("add", async () => {
-      setKey((await api<{ key: string }>("POST", "/api/devices", { name: f.name, platform })).key)
+      setKey((await api<{ key: string }>("POST", "/api/devices", f)).key)
       onAdded()
     })
   }
@@ -131,9 +130,9 @@ function Add({ onClose, onAdded }: { onClose: () => void; onAdded: () => void })
               <DialogTitle>Add a console</DialogTitle>
               <DialogDescription className="sr-only">Name the console to get its key.</DialogDescription>
             </DialogHeader>
-            <Field id="platform" name="platform" label="Console" list="platforms" placeholder="Xbox 360" autoComplete="off" maxLength={20} required />
+            <Field id="platform" name="platform" label="Console" list="platforms" placeholder="Xbox 360" autoComplete="off" maxLength={40} required />
             <datalist id="platforms">
-              {knownPlatforms.map(([id, name]) => (
+              {platforms?.map(({ id, name }) => (
                 <option key={id} value={name} />
               ))}
             </datalist>
@@ -181,7 +180,7 @@ function SourceForm({ source, onClose, onSaved }: { source: Source; onClose: () 
 
   const find = (key: string) =>
     run("find", async () => {
-      const all = await api<Found[]>("POST", `/api/sources/${source.id}/find`)
+      const all = await api<Found[]>("POST", `/api/sources/${source.id}/find`, values)
       setFound(all)
       if (all.length === 1) set(key, all[0].value)
     })

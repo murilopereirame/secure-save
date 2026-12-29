@@ -1,24 +1,3 @@
-const platforms: Record<string, string> = {
-  ps1: "PS1",
-  ps2: "PS2",
-  ps3: "PS3",
-  ps4: "PS4",
-  ps5: "PS5",
-  psp: "PSP",
-  vita: "PS Vita",
-  xbox: "Xbox",
-  xbox360: "Xbox 360",
-  switch: "Switch",
-  wii: "Wii",
-  wiiu: "Wii U",
-  "3ds": "3DS",
-  gamecube: "GameCube",
-}
-
-/** Suggestions only: any short id works. */
-export const knownPlatforms = Object.entries(platforms)
-export const platformName = (id: string) => platforms[id] ?? id
-
 export function size(bytes: number) {
   const units = ["B", "KB", "MB", "GB", "TB"]
   let i = 0

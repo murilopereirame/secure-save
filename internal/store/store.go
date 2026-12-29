@@ -64,8 +64,9 @@ type State struct {
 	ResticKey     string                       `json:"restic_key,omitempty"`     // sealed
 	ServePassword string                       `json:"serve_password,omitempty"` // sealed
 	Devices       []Device                     `json:"devices,omitempty"`
-	Sources       map[string]map[string]string `json:"sources,omitempty"` // source id to its settings
-	Games         map[string]string            `json:"games,omitempty"`   // "platform/game" to its name
+	Sources       map[string]map[string]string `json:"sources,omitempty"`   // source id to its settings
+	Games         map[string]string            `json:"games,omitempty"`     // "platform/game" to its name
+	Platforms     map[string]string            `json:"platforms,omitempty"` // platform id to its name, as typed
 	Runs          []Run                        `json:"runs,omitempty"`
 }
 

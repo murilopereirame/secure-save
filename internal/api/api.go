@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	user("POST /api/remotes/{name}/answer", s.answerRemote)
 	user("DELETE /api/remotes/{name}", s.deleteRemote)
 
+	user("GET /api/platforms", s.platforms)
 	user("GET /api/devices", s.devices)
 	user("POST /api/devices", s.addDevice)
 	user("DELETE /api/devices/{id}", s.deleteDevice)

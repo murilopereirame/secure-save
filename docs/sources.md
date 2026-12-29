@@ -7,22 +7,18 @@ A source says what it has, and how to download it:
 ```go
 package myservice
 
-type Source struct{ url string }
+type Source struct{ store *store.Store }
 
-// New returns nil when the add-on is off.
-func New(st *store.Store) backup.Source {
-	url := os.Getenv("MYSERVICE_URL")
-	if url == "" {
-		return nil
-	}
-	return &Source{url}
-}
+func New(st *store.Store) backup.Source { return &Source{st} }
 
 func (s *Source) Info() backup.Info {
 	return backup.Info{ID: "myservice", Name: "PlayStation 3", Platform: "ps3"}
 }
 
 func (s *Source) Offers(ctx context.Context, now bool) ([]backup.Offer, error) {
+	if s.store.Source("myservice")["url"] == "" {
+		return nil, nil // not set up yet
+	}
 	// Ask the service for its list, then for each save:
 	return []backup.Offer{{
 		Save: backup.Save{Game: "BLES00001", Profile: "user1", File: "BLES00001_2026-01-31_201500.zip", Saved: savedAt},
@@ -35,7 +31,9 @@ Then:
 
 1. Put it in `internal/sources/myservice`.
 2. Add `myservice.New` to `available` in `main.go`.
-3. Add a `compose.myservice.yaml` like `compose.ps5upload.yaml`, which starts the service on the `backend` network and sets `MYSERVICE_URL` for the app.
+3. Implement `Configurable`, so its address can be entered on the Consoles page. `s.store.SetSource("myservice", values)` keeps the settings.
+
+Settings belong on the web page, not in environment variables. An address typed there should only be able to reach the home network, as `homeOnly` does for ps5upload.
 
 ## Good to know
 
