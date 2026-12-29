@@ -120,9 +120,12 @@ These come from your consoles. When one sends only a game's id, or a PS5 game wa
 | PS Vita | [esde-vita3k](https://github.com/BinaryQuantumSoul/esde-vita3k), [libretro-database](https://github.com/libretro/libretro-database) | [HexFlow-Covers](https://github.com/andiweli/HexFlow-Covers) |
 | Xbox | [xbox-covers](https://github.com/igiteam/xbox-covers), [MobCat's list](https://github.com/MobCat/MobCats-original-xbox-game-list) | [xbox-covers](https://github.com/igiteam/xbox-covers) |
 | Xbox 360 | [x360db](https://github.com/xenia-manager/x360db) | [x360db](https://github.com/xenia-manager/x360db) |
+| GameCube, Wii, N64, NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Mega Drive | [libretro-database](https://github.com/libretro/libretro-database) | [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) |
+| PC | Steam, through [game-store-catalog](https://github.com/Ephellon/game-store-catalog) | Steam |
 | Switch | [titledb](https://github.com/blawar/titledb) | Nintendo eShop, found through [titledb](https://github.com/blawar/titledb) |
 
-- Lists of titles are downloaded whole, so they don't show which games you have. Covers are fetched one by one, so GitHub and the picture servers of PlayStation and Nintendo can see which ones you ask for, and your address.
+- Lists of titles are downloaded whole, so they don't show which games you have. Covers are fetched one by one, so GitHub and the picture servers of PlayStation, Nintendo and Steam can see which ones you ask for, and your address.
+- Games are found by the console's own id, such as `SLUS-20312` or `RMGE01`. NES, SNES, Game Boy, Game Boy Color and Mega Drive games have no such id, so they are found by name, such as `Super-Metroid`. PC games are found by Steam number or by name.
 - Whatever a console sends later replaces what was found online.
 - These lists are made by volunteers and don't have every game. One that isn't found is tried again after a week. The Switch list is the largest, a download of 28 MB.
 

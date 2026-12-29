@@ -1,9 +1,7 @@
 package lookup
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -13,7 +11,6 @@ import (
 
 const (
 	titlesURL = github + "andshrew/PlayStation-Titles/main/All_Titles.tsv"
-	storeURL  = github + "Ephellon/game-store-catalog/main/psn/!.json"
 	images    = "https://image.api.playstation.com/"
 )
 
@@ -105,32 +102,14 @@ func picture(title string, same []string, pictures map[string]string) string {
 	return other
 }
 
-// pictures reads the store's list: a ["name", {…}] pair on each line.
+// pictures lists the store's pictures by title id.
 func (p *playStation) pictures(ctx context.Context) (map[string]string, error) {
-	// Its author plans to rename the files to .jsonl.
-	b, err := p.get(ctx, storeURL, maxList)
-	if errors.Is(err, errMissing) {
-		b, err = p.get(ctx, storeURL+"l", maxList)
-	}
-	if err != nil {
-		return nil, err
-	}
 	out := map[string]string{}
-	s := lines(b)
-	for s.Scan() {
-		var pair []json.RawMessage
-		var game struct{ Image, UUID string }
-		if json.Unmarshal(bytes.TrimSuffix(bytes.TrimSpace(s.Bytes()), []byte(",")), &pair) != nil || len(pair) != 2 ||
-			json.Unmarshal(pair[1], &game) != nil {
-			continue
-		}
-		at, _, _ := strings.Cut(game.Image, "?")
-		if id := storeID.FindString(game.UUID); id != "" && strings.HasPrefix(at, images) {
+	err := p.store(ctx, "psn", func(e storeEntry) {
+		at, _, _ := strings.Cut(e.Image, "?")
+		if id := storeID.FindString(e.UUID); id != "" && strings.HasPrefix(at, images) {
 			out[id] = at
 		}
-	}
-	if len(out) == 0 {
-		return nil, errors.New("the list of PlayStation pictures can't be read")
-	}
-	return out, s.Err()
+	})
+	return out, err
 }

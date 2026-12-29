@@ -24,7 +24,7 @@ The body is the file itself. A save made of several files should be sent as one 
 | `game` | The game's id on the console, such as `4D5307E6` or `SLUS-20312`. Up to 64 letters, digits, `.`, `-` or `_`. |
 | `profile` | Whose save it is: a user, a memory card slot. The same characters. |
 | `file` | A plain file name, up to 120 characters. Use the same name each time: each new content becomes a new version of it. |
-| `name` | Optional. The game's name, shown on the web page. Without it, the name can be [looked up online](../README.md#titles-and-covers) if `game` is the console's own id for it. |
+| `name` | Optional. The game's name, shown on the web page. Without it, the title can be [looked up online](../README.md#titles-and-covers) if `game` is the console's own id for it, or the name with dashes on consoles that have no ids. |
 | `saved` | Optional. When it was saved, as a Unix time in seconds. Leave it out if the console's clock can't be trusted. |
 
 ```sh

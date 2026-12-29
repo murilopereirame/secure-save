@@ -190,3 +190,81 @@ func TestSwitch(t *testing.T) {
 		t.Error("a list that was cut off was not reported")
 	}
 }
+
+func TestRetro(t *testing.T) {
+	web := &internet{files: map[string]string{
+		"redump/Nintendo - GameCube.dat": `
+game (
+	name "Tale of Wind, The - Sea (Japan)"
+	serial "DL-DOL-GTWJ-JPN"
+)
+game (
+	name "Tale of Wind, The - Sea (USA) (Demo)"
+	serial "DL-DOL-DTWE-USA"
+)
+game (
+	name "Tale of Wind, The - Sea (USA) (Rev 1)"
+	serial "DL-DOL-GTWE-USA"
+)
+game (
+	name "Tale of Wind, The - Sea (USA)"
+	serial "DL-DOL-GTWE-USA"
+)
+game (
+	name "Cats & Dogs (Europe)"
+	serial "DL-DOL-GCDP-EUR"
+)
+`,
+		"no-intro/Nintendo - Super Nintendo Entertainment System.dat":                        "game (\n\tname \"Moon (USA)\"\n)\n",
+		"Nintendo_-_GameCube/master/Named_Boxarts/Tale of Wind, The - Sea (USA).png":         "usa",
+		"Nintendo_-_GameCube/master/Named_Boxarts/Cats _ Dogs (Europe).png":                  "Cats (Europe).png",
+		"Nintendo_-_GameCube/master/Named_Boxarts/Cats (Europe).png":                         "linked",
+		"Nintendo_-_Super_Nintendo_Entertainment_System/master/Named_Boxarts/Moon (USA).png": "moon",
+	}}
+	for _, c := range []struct{ platform, game, name, cover string }{
+		{"gamecube", "GTWE01", "The Tale of Wind - Sea", "usa"},
+		{"gamecube", "01-GTWE-save", "The Tale of Wind - Sea", "usa"},
+		{"gamecube", "47545745", "The Tale of Wind - Sea", "usa"},
+		{"gamecube", "GTWJ", "The Tale of Wind - Sea", "usa"}, // no Japanese art
+		{"gamecube", "the_tale.of-wind_sea", "The Tale of Wind - Sea", "usa"},
+		{"gamecube", "GCDP", "Cats & Dogs", "linked"},
+		{"gamecube", "XXXX", "", ""},
+		{"snes", "Moon.srm", "Moon", "moon"},
+		{"snes", "Sun", "", ""},
+	} {
+		got, err := web.find(t, c.platform, c.game)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cover []byte
+		if d := got[c.game]; d.Cover != nil {
+			if cover, err = d.Cover(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}
+		if got[c.game].Name != c.name || string(cover) != c.cover {
+			t.Errorf("%s: %q %q, wanted %q %q", c.game, got[c.game].Name, cover, c.name, c.cover)
+		}
+	}
+}
+
+func TestSteam(t *testing.T) {
+	web := &internet{files: map[string]string{
+		"/steam/!.json": `[
+["Bug Knight",{"name":"Bug Knight","image":"https://shared.akamai.steamstatic.com/a/header.jpg?t=1","uuid":"900"}],
+["Bug Knight",{"name":"Bug Knight","image":"https://shared.akamai.steamstatic.com/b/header.jpg","uuid":"300"}],
+["300",{"name":"300","image":"https://example.com/x.jpg","uuid":"7"}]
+]`,
+		"/apps/300/library_600x900.jpg": "tall",
+		"/a/header.jpg?t=1":             "wide",
+	}}
+	got, err := web.find(t, "pc", "300", "900", "bug-knight", "other")
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for game, cover := range map[string]string{"300": "tall", "bug-knight": "tall", "900": "wide"} {
+		if b, err := got[game].Cover(t.Context()); got[game].Name != "Bug Knight" || string(b) != cover || err != nil {
+			t.Errorf("%s: %q %q %v", game, got[game].Name, b, err)
+		}
+	}
+}

@@ -20,6 +20,7 @@ var (
 	serialPattern    = regexp.MustCompile(`([A-Z]{4})[-_. ]?(\d{3})[._]?(\d{2})(?:\D|$)`)
 	titleIDPattern   = regexp.MustCompile(`^(?:0X)?([0-9A-F]{8})$`)
 	publisherPattern = regexp.MustCompile(`^[A-Z0-9]{2}$`)
+	articlePattern   = regexp.MustCompile(`^(.*?), (The|A|An)( - .*)?$`)
 	extraPattern     = regexp.MustCompile(`\((DLC|Theme|Avatar|Update|Demo|Trial)`)
 )
 
@@ -42,10 +43,10 @@ func titleID(game string) string {
 	return ""
 }
 
-// plain drops notes such as "(Europe) (En,Fr)" and "(Disc 1)" from a name.
+// plain drops notes such as "(Europe) (En,Fr)" and "(Disc 1)" from a name, and turns "Story, The" around.
 func plain(name string) string {
 	short, _, _ := strings.Cut(name, " (")
-	return short
+	return articlePattern.ReplaceAllString(short, "$2 $1$3")
 }
 
 func lines(b []byte) *bufio.Scanner {
@@ -61,12 +62,10 @@ func quoted(s string) string {
 	return strings.Trim(s, `"`)
 }
 
-const libretro = github + "libretro/libretro-database/master/metadat/"
-
 func ps3Names(ctx context.Context, w *web, add func(id, name string)) error {
 	return errors.Join(
-		dat(ctx, w, libretro+"redump/Sony%20-%20PlayStation%203.dat", add),
-		dat(ctx, w, libretro+"no-intro/Sony%20-%20PlayStation%203%20(PSN).dat", add),
+		datNames(ctx, w, libretro+"redump/Sony%20-%20PlayStation%203.dat", add),
+		datNames(ctx, w, libretro+"no-intro/Sony%20-%20PlayStation%203%20(PSN).dat", add),
 	)
 }
 
@@ -80,45 +79,57 @@ func vitaNames(ctx context.Context, w *web, add func(id, name string)) error {
 		add(id, name)
 	}
 	// The other one misses many ids, but has some of its own.
-	return errors.Join(err, dat(ctx, w, libretro+"no-intro/Sony%20-%20PlayStation%20Vita.dat", add))
+	return errors.Join(err, datNames(ctx, w, libretro+"no-intro/Sony%20-%20PlayStation%20Vita.dat", add))
 }
 
-// dat reads a libretro list. Add-ons carry their game's serial but not its name.
-func dat(ctx context.Context, w *web, url string, add func(id, name string)) error {
+// datNames reads a libretro list by serial. Add-ons carry their game's serial but not its name.
+func datNames(ctx context.Context, w *web, url string, add func(id, name string)) error {
 	b, err := w.get(ctx, url, maxList)
 	if err != nil {
 		return err
 	}
-	var name string
+	return dat(b, func(name, serials string) {
+		if extraPattern.MatchString(name) {
+			return
+		}
+		for id := range strings.SplitSeq(serials, ",") {
+			add(id, plain(name))
+		}
+	})
+}
+
+// dat reads the games in a libretro list, and their serials if they have any.
+func dat(b []byte, each func(name, serial string)) error {
+	var name, serial string
 	s := lines(b)
 	for s.Scan() {
 		field, value, _ := strings.Cut(strings.TrimSpace(s.Text()), " ")
 		switch field {
 		case "game":
-			name = ""
+			name, serial = "", ""
 		case "name":
 			name = quoted(value)
 		case "serial":
-			if extraPattern.MatchString(name) {
-				continue
+			serial = quoted(value)
+		case ")":
+			if name != "" {
+				each(name, serial)
 			}
-			for id := range strings.SplitSeq(quoted(value), ",") {
-				add(id, plain(name))
-			}
+			name = ""
 		}
 	}
 	return s.Err()
 }
 
 func pspNames(ctx context.Context, w *web, add func(id, name string)) error {
-	return thumbnails(ctx, w, "psp/PSP.data.json", add)
+	return onimock(ctx, w, "psp/PSP.data.json", add)
 }
 
 func ps1Names(ctx context.Context, w *web, add func(id, name string)) error {
-	return thumbnails(ctx, w, "psx/PSX.data.json", add)
+	return onimock(ctx, w, "psx/PSX.data.json", add)
 }
 
-func thumbnails(ctx context.Context, w *web, file string, add func(id, name string)) error {
+func onimock(ctx context.Context, w *web, file string, add func(id, name string)) error {
 	b, err := w.get(ctx, github+"OniMock/Games-Thumbnail/main/"+file, maxList)
 	if err != nil {
 		return err

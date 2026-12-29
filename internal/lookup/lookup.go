@@ -45,6 +45,16 @@ func catalogs(c *http.Client) []backup.Catalog {
 		&list{web: web, platform: "xbox360", id: titleID, names: xbox360Names, picture: at("xenia-manager/x360db/main/titles/%s/artwork/boxart.jpg")},
 		&list{web: web, platform: "xbox", id: titleID, names: xboxNames, picture: xboxPicture},
 		&nintendoSwitch{web},
+		&steam{web},
+		&retro{web: web, platform: "wii", system: "Nintendo - Wii", lists: "redump", codes: true},
+		&retro{web: web, platform: "gamecube", system: "Nintendo - GameCube", lists: "redump", codes: true},
+		&retro{web: web, platform: "n64", system: "Nintendo - Nintendo 64", lists: "no-intro", codes: true},
+		&retro{web: web, platform: "game-boy-advance", system: "Nintendo - Game Boy Advance", lists: "no-intro", codes: true},
+		&retro{web: web, platform: "snes", system: "Nintendo - Super Nintendo Entertainment System", lists: "no-intro"},
+		&retro{web: web, platform: "nes", system: "Nintendo - Nintendo Entertainment System", lists: "no-intro"},
+		&retro{web: web, platform: "game-boy", system: "Nintendo - Game Boy", lists: "no-intro"},
+		&retro{web: web, platform: "game-boy-color", system: "Nintendo - Game Boy Color", lists: "no-intro"},
+		&retro{web: web, platform: "mega-drive", system: "Sega - Mega Drive - Genesis", lists: "no-intro"},
 	}
 }
 

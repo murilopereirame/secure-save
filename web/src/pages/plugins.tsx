@@ -39,8 +39,9 @@ function LookupCard() {
           Online titles and covers
         </h2>
         <p id="lookup-about" className="text-muted-foreground">
-          Finds titles and covers that your consoles didn't send{lookup && `, for ${list.format(lookup.platforms)} games`}. GitHub, PlayStation and Nintendo can see which covers are fetched.
+          Finds titles and covers that your consoles didn't send. GitHub, PlayStation, Nintendo and Steam can see which covers are fetched.
         </p>
+        {lookup && <p className="mt-2 text-[13px] text-muted-foreground">Works for {list.format(lookup.platforms)}.</p>}
         <Problem>{error}</Problem>
       </div>
       {lookup && <Switch checked={lookup.enabled} disabled={!!busy} onCheckedChange={change} aria-labelledby="lookup" aria-describedby="lookup-about" />}
