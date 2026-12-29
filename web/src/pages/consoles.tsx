@@ -1,7 +1,7 @@
-import { Copy, Gamepad2, Pencil, Plus, Radar, Trash2 } from "lucide-react"
+import { Copy, Gamepad2, Plus, Trash2 } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { toast } from "sonner"
-import { Field, IconButton, Loading, Panel, Problem, useAction } from "@/components/common"
+import { Field, IconButton, Loading, Panel, useAction } from "@/components/common"
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -14,11 +14,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { api, problem, useApi, type Device, type Found, type Platform, type Source } from "@/lib/api"
+import { api, useApi, type Device, type Platform } from "@/lib/api"
 import { whenInText } from "@/lib/format"
 
 export function Consoles() {
-  const sources = useApi<Source[]>("/api/sources", 15000)
   const { data: devices, error, reload } = useApi<Device[]>("/api/devices", 15000)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Device>()
@@ -32,8 +31,6 @@ export function Consoles() {
         <IconButton icon={Plus} label="Add a console" variant="default" onClick={() => setAdding(true)} />
       </div>
       <div className="grid gap-4">
-        {sources.data?.map((s) => <SourceCard key={s.id} source={s} onSaved={sources.reload} />)}
-        <Problem>{sources.error}</Problem>
         {devices.map((d) => (
           <Panel key={d.id} aria-label={d.name} className="flex items-center gap-4 px-6 py-5">
             <Gamepad2 className="size-5 flex-none" aria-hidden />
@@ -47,9 +44,7 @@ export function Consoles() {
           </Panel>
         ))}
         {devices.length === 0 && (
-          <p className="text-muted-foreground">
-            {sources.data?.length ? "Add other consoles here. Each gets its own key for sending its saves." : "Add a console to get a key. Its homebrew uses the key to send its saves here."}
-          </p>
+          <p className="text-muted-foreground">Add a console to get a key. Its homebrew uses the key to send its saves here.</p>
         )}
       </div>
       {adding && <Add onClose={() => setAdding(false)} onAdded={reload} />}
@@ -142,108 +137,6 @@ function Add({ onClose, onAdded }: { onClose: () => void; onAdded: () => void })
             </DialogFooter>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function SourceCard({ source, onSaved }: { source: Source; onSaved: () => void }) {
-  const [editing, setEditing] = useState(false)
-  return (
-    <Panel aria-label={source.name} className="flex items-center gap-4 px-6 py-5">
-      <Gamepad2 className="size-5 flex-none" aria-hidden />
-      <div className="min-w-0 flex-1">
-        <h2 className="text-base font-semibold">{source.name}</h2>
-        <p className="break-words text-muted-foreground">{source.ready ? source.summary : "Not connected yet"}</p>
-        <Problem>{source.error && problem(new Error(source.error))}</Problem>
-      </div>
-      {source.configurable && (
-        <IconButton
-          icon={source.ready ? Pencil : Plus}
-          label={source.ready ? `Change ${source.name}` : `Connect ${source.name}`}
-          tip={source.ready ? "Change" : "Connect"}
-          variant="outline"
-          onClick={() => setEditing(true)}
-        />
-      )}
-      {editing && <SourceForm source={source} onClose={() => setEditing(false)} onSaved={onSaved} />}
-    </Panel>
-  )
-}
-
-function SourceForm({ source, onClose, onSaved }: { source: Source; onClose: () => void; onSaved: () => void }) {
-  const [fields] = useState(source.fields ?? [])
-  const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.value])))
-  const [found, setFound] = useState<Found[]>()
-  const { busy, run } = useAction()
-  const set = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }))
-
-  const find = (key: string) =>
-    run("find", async () => {
-      const all = await api<Found[]>("POST", `/api/sources/${source.id}/find`, values)
-      setFound(all)
-      if (all.length === 1) set(key, all[0].value)
-    })
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (await run("save", () => api("PUT", `/api/sources/${source.id}`, values), `The saves on your ${source.name} will be backed up.`)) {
-      onSaved()
-      onClose()
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <form onSubmit={submit} className="grid gap-5">
-          <DialogHeader>
-            <DialogTitle>Connect your {source.name}</DialogTitle>
-            <DialogDescription>{source.help}</DialogDescription>
-          </DialogHeader>
-          {fields.map((f) => {
-            const id = `source-${f.key}`
-            const input = (
-              <Input
-                id={id}
-                required
-                autoComplete="off"
-                type={f.number ? "number" : "text"}
-                min={f.min}
-                max={f.max}
-                placeholder={f.placeholder}
-                value={values[f.key]}
-                onChange={(e) => set(f.key, e.target.value)}
-              />
-            )
-            return (
-              <div key={f.key} className="grid gap-3">
-                <Field id={id} label={f.label}>
-                  {f.find && source.find ? (
-                    <div className="flex gap-2">
-                      {input}
-                      <IconButton icon={Radar} label="Find it on the network" variant="outline" busy={busy === "find"} onClick={() => find(f.key)} />
-                    </div>
-                  ) : (
-                    input
-                  )}
-                </Field>
-                {f.find && found?.length === 0 && <p className="text-muted-foreground">Nothing answered. The console's network settings show its address.</p>}
-                {f.find && !!found?.length && (
-                  <div className="flex flex-wrap gap-2">
-                    {found.map((c) => (
-                      <Button key={c.value} type="button" variant={c.value === values[f.key] ? "secondary" : "outline"} aria-pressed={c.value === values[f.key]} onClick={() => set(f.key, c.value)}>
-                        {c.name ? `${c.name} (${c.value})` : c.value}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-          <DialogFooter>
-            <Button disabled={!!busy}>{busy === "save" ? "Connecting" : "Connect"}</Button>
-          </DialogFooter>
-        </form>
       </DialogContent>
     </Dialog>
   )

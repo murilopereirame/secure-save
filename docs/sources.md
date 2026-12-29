@@ -1,6 +1,6 @@
 # Pull saves from another service
 
-Some consoles can't send their own saves, but a service on your network can read them, as [ps5upload](https://github.com/phantomptr/ps5upload) does for the PS5. A *source* connects such a service. Scheduling, encryption, upload, versions, errors and the web page are already there.
+Some consoles can't send their own saves, but a service on your network can read them, as [ps5upload](https://github.com/phantomptr/ps5upload) does for the PS5. A *source* connects such a service, and appears on the Plugins page. Scheduling, encryption, upload, versions, errors and the web page are already there.
 
 A source says what it has, and how to download it:
 
@@ -12,7 +12,7 @@ type Source struct{ store *store.Store }
 func New(st *store.Store) backup.Source { return &Source{st} }
 
 func (s *Source) Info() backup.Info {
-	return backup.Info{ID: "myservice", Name: "PlayStation 3", Platform: "ps3"}
+	return backup.Info{ID: "myservice", Name: "My Service", Platform: "ps3"}
 }
 
 func (s *Source) Offers(ctx context.Context, now bool) ([]backup.Offer, error) {
@@ -31,7 +31,7 @@ Then:
 
 1. Put it in `internal/sources/myservice`.
 2. Add `myservice.New` to `available` in `main.go`.
-3. Implement `Configurable`, so its address can be entered on the Consoles page. `s.store.SetSource("myservice", values)` keeps the settings.
+3. Implement `Configurable`, so its address can be entered on the Plugins page. `s.store.SetSource("myservice", values)` keeps the settings.
 
 Settings belong on the web page, not in environment variables. An address typed there should only be able to reach the home network, as `homeOnly` does for ps5upload.
 
@@ -48,7 +48,7 @@ The web page shows these by itself when a source implements them. They are descr
 
 | Interface | What it adds |
 | --- | --- |
-| `Configurable` | Settings on the Consoles page, such as an address |
+| `Configurable` | Settings on the Plugins page, such as an address |
 | `Finder` | A button that looks for the console on the network |
 | `Restorer` | Putting a version back on the console. The save that is there now is stored first. |
 | `Library` | Names and covers of games |

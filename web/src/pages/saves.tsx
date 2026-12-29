@@ -84,11 +84,18 @@ function Start({ connected }: { connected: boolean }) {
     <div className="flex flex-col items-center gap-4 py-16 text-center">
       <Icon className="size-10 text-muted-foreground" strokeWidth={1.25} aria-hidden />
       <p className="max-w-sm text-muted-foreground">
-        {connected ? "Your storage is ready. Add a console to start backing up its saves." : "Choose where your saves will be kept. They are encrypted before they leave your server."}
+        {connected ? "Your storage is ready. Add a console or connect a plugin to start backing up saves." : "Choose where your saves will be kept. They are encrypted before they leave your server."}
       </p>
-      <Button asChild>
-        <a href={connected ? "#/consoles" : "#/storage"}>{connected ? "Add a console" : "Connect storage"}</a>
-      </Button>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button asChild>
+          <a href={connected ? "#/consoles" : "#/storage"}>{connected ? "Add a console" : "Connect storage"}</a>
+        </Button>
+        {connected && (
+          <Button asChild variant="outline">
+            <a href="#/plugins">Connect a plugin</a>
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
