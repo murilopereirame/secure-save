@@ -14,10 +14,11 @@ import {
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { api, useApi, type Device } from "@/lib/api"
+import { api, problem, useApi, type Device, type Found, type Source } from "@/lib/api"
 import { knownPlatforms, platformName, whenInText } from "@/lib/format"
 
-export function Consoles({ ps5upload }: { ps5upload: boolean }) {
+export function Consoles() {
+  const sources = useApi<Source[]>("/api/sources", 15000)
   const { data: devices, error, reload } = useApi<Device[]>("/api/devices", 15000)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<Device>()
@@ -31,7 +32,8 @@ export function Consoles({ ps5upload }: { ps5upload: boolean }) {
         <IconButton icon={Plus} label="Add a console" variant="default" onClick={() => setAdding(true)} />
       </div>
       <div className="grid gap-4">
-        {ps5upload && <Ps5 />}
+        {sources.data?.map((s) => <SourceCard key={s.id} source={s} onSaved={sources.reload} />)}
+        <Problem>{sources.error}</Problem>
         {devices.map((d) => (
           <Panel key={d.id} aria-label={d.name} className="flex items-center gap-4 px-6 py-5">
             <Gamepad2 className="size-5 flex-none" aria-hidden />
@@ -46,7 +48,7 @@ export function Consoles({ ps5upload }: { ps5upload: boolean }) {
         ))}
         {devices.length === 0 && (
           <p className="text-muted-foreground">
-            {ps5upload ? "Add other consoles here. Each gets its own key for sending its saves." : "Add a console to get a key. Its homebrew uses the key to send its saves here."}
+            {sources.data?.length ? "Add other consoles here. Each gets its own key for sending its saves." : "Add a console to get a key. Its homebrew uses the key to send its saves here."}
           </p>
         )}
       </div>
@@ -146,83 +148,101 @@ function Add({ onClose, onAdded }: { onClose: () => void; onAdded: () => void })
   )
 }
 
-type Ps5Status = { online: boolean; console: string; interval: number; error: string | null }
-type Found = { ip: string; hostname: string; likely_ps5: boolean; payload_port_open: boolean }
-
-function Ps5() {
-  const { data, error, reload } = useApi<Ps5Status>("/api/ps5upload", 15000)
+function SourceCard({ source, onSaved }: { source: Source; onSaved: () => void }) {
   const [editing, setEditing] = useState(false)
   return (
-    <Panel aria-label="PlayStation 5" className="flex items-center gap-4 px-6 py-5">
+    <Panel aria-label={source.name} className="flex items-center gap-4 px-6 py-5">
       <Gamepad2 className="size-5 flex-none" aria-hidden />
       <div className="min-w-0 flex-1">
-        <h2 className="text-base font-semibold">PlayStation 5</h2>
-        {data && (
-          <p className="text-muted-foreground">
-            {data.console ? `${data.console}, through ps5upload${data.interval ? `, every ${data.interval} minutes` : ""}` : "Not connected yet"}
-          </p>
-        )}
-        <Problem>{error ?? (data?.error && (data.online ? data.error : `ps5upload can't be reached: ${data.error}`))}</Problem>
+        <h2 className="text-base font-semibold">{source.name}</h2>
+        <p className="break-words text-muted-foreground">{source.ready ? source.summary : "Not connected yet"}</p>
+        <Problem>{source.error && problem(new Error(source.error))}</Problem>
       </div>
-      {data && <IconButton icon={data.console ? Pencil : Plus} label={data.console ? "Change" : "Connect your PS5"} variant="outline" onClick={() => setEditing(true)} />}
-      {editing && data && <Ps5Form status={data} onClose={() => setEditing(false)} onSaved={reload} />}
+      {source.configurable && (
+        <IconButton
+          icon={source.ready ? Pencil : Plus}
+          label={source.ready ? `Change ${source.name}` : `Connect ${source.name}`}
+          tip={source.ready ? "Change" : "Connect"}
+          variant="outline"
+          onClick={() => setEditing(true)}
+        />
+      )}
+      {editing && <SourceForm source={source} onClose={() => setEditing(false)} onSaved={onSaved} />}
     </Panel>
   )
 }
 
-function Ps5Form({ status, onClose, onSaved }: { status: Ps5Status; onClose: () => void; onSaved: () => void }) {
-  const [address, setAddress] = useState(status.console)
+function SourceForm({ source, onClose, onSaved }: { source: Source; onClose: () => void; onSaved: () => void }) {
+  const [fields] = useState(source.fields ?? [])
+  const [values, setValues] = useState(() => Object.fromEntries(fields.map((f) => [f.key, f.value])))
   const [found, setFound] = useState<Found[]>()
   const { busy, run } = useAction()
+  const set = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }))
 
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
+  const find = (key: string) =>
+    run("find", async () => {
+      const all = await api<Found[]>("POST", `/api/sources/${source.id}/find`)
+      setFound(all)
+      if (all.length === 1) set(key, all[0].value)
+    })
+  const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const interval = Number(new FormData(e.currentTarget).get("interval"))
-    if (await run("save", () => api("PUT", "/api/ps5upload", { console: address, interval }), "Your PS5's saves will be backed up.")) {
+    if (await run("save", () => api("PUT", `/api/sources/${source.id}`, values), `The saves on your ${source.name} will be backed up.`)) {
       onSaved()
       onClose()
     }
   }
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <form onSubmit={submit} className="grid gap-5">
           <DialogHeader>
-            <DialogTitle>Connect your PS5</DialogTitle>
-            <DialogDescription>Turn the PS5 on, with the ps5upload payload running on it.</DialogDescription>
+            <DialogTitle>Connect your {source.name}</DialogTitle>
+            <DialogDescription>{source.help}</DialogDescription>
           </DialogHeader>
-          <Field id="address" label="Address">
-            <div className="flex gap-2">
-              <Input id="address" value={address} placeholder="192.168.1.50" inputMode="decimal" autoComplete="off" required onChange={(e) => setAddress(e.target.value)} />
-              <IconButton
-                icon={Radar}
-                label="Find it on the network"
-                variant="outline"
-                busy={busy === "find"}
-                onClick={() =>
-                  run("find", async () => {
-                    const all = await api<Found[]>("POST", "/api/ps5upload/discover")
-                    const likely = all.filter((f) => f.likely_ps5 || f.payload_port_open)
-                    setFound(likely)
-                    if (likely.length === 1) setAddress(likely[0].ip)
-                  })
-                }
+          {fields.map((f) => {
+            const id = `source-${f.key}`
+            const input = (
+              <Input
+                id={id}
+                required
+                autoComplete="off"
+                type={f.number ? "number" : "text"}
+                min={f.min}
+                max={f.max}
+                placeholder={f.placeholder}
+                value={values[f.key]}
+                onChange={(e) => set(f.key, e.target.value)}
               />
-            </div>
-          </Field>
-          {found?.length === 0 && <p className="text-muted-foreground">No PS5 answered. You can find its address on the PS5 under Settings, Network, Connection Status.</p>}
-          {!!found?.length && (
-            <div className="flex flex-wrap gap-2">
-              {found.map((f) => (
-                <Button key={f.ip} type="button" variant={f.ip === address ? "secondary" : "outline"} aria-pressed={f.ip === address} onClick={() => setAddress(f.ip)}>
-                  {f.hostname ? `${f.hostname} (${f.ip})` : f.ip}
-                </Button>
-              ))}
-            </div>
-          )}
-          <Field id="interval" name="interval" type="number" label="Look for new saves every (minutes)" min={5} max={1440} defaultValue={status.interval || 10} required />
+            )
+            return (
+              <div key={f.key} className="grid gap-3">
+                <Field id={id} label={f.label}>
+                  {f.find && source.find ? (
+                    <div className="flex gap-2">
+                      {input}
+                      <IconButton icon={Radar} label="Find it on the network" variant="outline" busy={busy === "find"} onClick={() => find(f.key)} />
+                    </div>
+                  ) : (
+                    input
+                  )}
+                </Field>
+                {f.find && found?.length === 0 && <p className="text-muted-foreground">Nothing answered. The console's network settings show its address.</p>}
+                {f.find && !!found?.length && (
+                  <div className="flex flex-wrap gap-2">
+                    {found.map((c) => (
+                      <Button key={c.value} type="button" variant={c.value === values[f.key] ? "secondary" : "outline"} aria-pressed={c.value === values[f.key]} onClick={() => set(f.key, c.value)}>
+                        {c.name ? `${c.name} (${c.value})` : c.value}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
           <DialogFooter>
-            <Button disabled={!!busy}>Connect</Button>
+            <Button disabled={!!busy}>{busy === "save" ? "Connecting" : "Connect"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

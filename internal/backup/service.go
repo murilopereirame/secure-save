@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -66,6 +67,7 @@ type Service struct {
 	status   Status
 	versions []Version
 	loaded   bool
+	offers   map[string][]Offer // what each source had when last asked
 	manual   bool
 	retryAt  time.Time
 }
@@ -199,28 +201,109 @@ func (s *Service) known() []Version {
 	return s.versions
 }
 
-func (s *Service) pending() ([]Item, error) {
+// ask has a source say what it has now.
+func (s *Service) ask(ctx context.Context, src Source, now bool) error {
+	info := src.Info()
+	offers, err := src.Offers(ctx, now)
+	if err != nil {
+		return fmt.Errorf("%s: %w", info.Name, err)
+	}
+	mine := make([]Offer, 0, len(offers)) // the source may keep its own list
+	for _, o := range offers {
+		o.Save = o.named(info)
+		if err := o.Validate(); err != nil {
+			slog.Warn("skipped a save that can't be stored", "source", info.ID, "file", o.File, "error", err)
+			continue
+		}
+		mine = append(mine, o)
+	}
+	s.mu.Lock()
+	if s.offers == nil {
+		s.offers = map[string][]Offer{}
+	}
+	s.offers[info.ID] = mine
+	s.mu.Unlock()
+	return nil
+}
+
+// fetch downloads what a source has that is new.
+func (s *Service) fetch(ctx context.Context, src Source) error {
+	have, _, err := s.have()
+	if err != nil {
+		return err
+	}
+	info := src.Info()
+	s.mu.Lock()
+	offers := s.offers[info.ID]
+	s.mu.Unlock()
+	var problems []error
+	for _, o := range offers {
+		if have[o.key()] {
+			continue
+		}
+		s.set(func(st *Status) { st.Phase = "collecting" })
+		if err := s.download(ctx, o); err != nil {
+			problems = append(problems, fmt.Errorf("%s: %s could not be downloaded: %w", info.Name, o.Game, err))
+		}
+	}
+	return errors.Join(problems...)
+}
+
+func (o Offer) named(info Info) Save {
+	save := o.Save
+	save.Source, save.Platform = info.ID, info.Platform
+	save.Saved = clampSaved(save.Saved, time.Now()).UTC().Truncate(time.Second)
+	return save
+}
+
+// download puts an offer in the inbox.
+func (s *Service) download(ctx context.Context, o Offer) error {
+	content, err := o.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer content.Close()
+	_, err = s.inbox.receive(o.Save, content, func(string) bool { return true })
+	return err
+}
+
+// have tells which saves are stored or in the inbox, and lists the inbox.
+func (s *Service) have() (map[string]bool, []Item, error) {
 	items, err := s.inbox.pending()
+	have := map[string]bool{}
+	for _, v := range s.known() {
+		have[v.key()] = true
+	}
+	for _, it := range items {
+		have[it.key()] = true
+	}
+	return have, items, err
+}
+
+// waiting lists what is not stored yet, oldest first: the inbox, and what the sources last had.
+func (s *Service) waiting() ([]Item, error) {
+	have, items, err := s.have()
 	if err != nil {
 		return nil, err
 	}
-	stored := map[string]bool{}
-	for _, v := range s.known() {
-		stored[v.key()] = true
-	}
-	for _, src := range s.Sources {
-		found, err := src.Pending()
-		if err != nil {
-			return nil, err
-		}
-		for _, it := range found {
-			if it.Validate() == nil && !stored[it.key()] {
-				items = append(items, it)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, offers := range s.offers {
+		for _, o := range offers {
+			if !have[o.key()] {
+				items = append(items, Item{Save: o.Save, Size: o.Size})
 			}
 		}
 	}
 	slices.SortStableFunc(items, func(a, b Item) int { return a.Saved.Compare(b.Saved) })
 	return items, nil
+}
+
+// ready lists what can be stored now.
+func (s *Service) ready() ([]Item, error) {
+	items, err := s.inbox.pending()
+	slices.SortStableFunc(items, func(a, b Item) int { return a.Saved.Compare(b.Saved) })
+	return items, err
 }
 
 func (s *Service) look(ctx context.Context) {
@@ -239,22 +322,26 @@ func (s *Service) look(ctx context.Context) {
 
 	run := store.Run{Started: time.Now().UTC()}
 	var problems []string
+	defer s.idle()
 	if manual {
 		s.set(func(st *Status) { st.Phase = "collecting" })
-		defer s.idle()
-		for _, src := range s.Sources {
-			if err := src.Collect(ctx); err != nil {
-				problems = append(problems, err.Error())
-			}
-		}
 	}
 	err := s.load(ctx, *remote)
 	var items []Item
 	if err == nil {
-		items, err = s.pending()
+		// A source that fails does not hold up the others.
+		for _, src := range s.Sources {
+			perr := s.ask(ctx, src, manual)
+			if perr == nil {
+				perr = s.fetch(ctx, src)
+			}
+			if perr != nil {
+				problems = append(problems, strings.ReplaceAll(perr.Error(), "\n", "; "))
+			}
+		}
+		items, err = s.ready()
 	}
 	if err == nil && len(items) > 0 {
-		defer s.idle()
 		run.Saves, run.Uploaded, err = s.upload(ctx, *remote, items)
 		poke(s.named)
 	}
@@ -322,8 +409,8 @@ func (s *Service) upload(ctx context.Context, remote store.Remote, items []Item)
 		if err != nil {
 			return saves, uploaded, err
 		}
-		if it.Done != nil {
-			it.Done()
+		if it.done != nil {
+			it.done()
 		}
 		saves++
 		uploaded += n
@@ -440,7 +527,7 @@ func (s *Service) Games() ([]Game, error) {
 	for _, v := range s.known() {
 		get(v.Save).Versions++
 	}
-	waiting, err := s.pending()
+	waiting, err := s.waiting()
 	if err != nil {
 		return nil, err
 	}
@@ -499,25 +586,28 @@ func (s *Service) Content(ctx context.Context, v Version, w io.Writer) error {
 	return repo.Dump(ctx, v.ID, v.path, w)
 }
 
-func (s *Service) restorer(source string) Restorer {
+func (s *Service) restorer(source string) (Source, Restorer) {
 	for _, src := range s.Sources {
-		if r, ok := src.(Restorer); ok && src.ID() == source {
-			return r
+		if r, ok := src.(Restorer); ok && src.Info().ID == source {
+			return src, r
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // CanRestore reports whether a version can be put back from here.
-func (s *Service) CanRestore(v Version) bool { return s.restorer(v.Source) != nil }
+func (s *Service) CanRestore(v Version) bool {
+	_, r := s.restorer(v.Source)
+	return r != nil
+}
 
-// Restore puts a version back on its console.
+// Restore stores the save that is on the console now, and then puts a version in its place.
 func (s *Service) Restore(ctx context.Context, id string) error {
 	v, err := s.Version(id)
 	if err != nil {
 		return err
 	}
-	r := s.restorer(v.Source)
+	src, r := s.restorer(v.Source)
 	if r == nil {
 		return ErrNoRestore
 	}
@@ -527,9 +617,41 @@ func (s *Service) Restore(ctx context.Context, id string) error {
 	defer s.op.Unlock()
 	s.set(func(st *Status) { st.Phase = "restoring" })
 	defer s.idle()
-	err = r.Restore(ctx, v, func(w io.Writer) error { return s.Content(ctx, v, w) })
-	poke(s.kick) // the save it replaced is a new version
-	return err
+	if err := s.keepCurrent(ctx, src, v); err != nil {
+		return fmt.Errorf("nothing was restored, because the current save could not be backed up first: %w", err)
+	}
+	s.set(func(st *Status) { st.Phase, st.Queue = "restoring", nil })
+	return r.Restore(ctx, v, func(w io.Writer) error { return s.Content(ctx, v, w) })
+}
+
+func (s *Service) keepCurrent(ctx context.Context, src Source, v Version) error {
+	remote := s.Store.Get().Remote
+	if remote == nil {
+		return ErrNoStorage
+	}
+	if err := s.ask(ctx, src, true); err != nil {
+		return err
+	}
+	fetched := s.fetch(ctx, src)
+	items, err := s.ready()
+	if err != nil {
+		return err
+	}
+	if len(items) > 0 {
+		if _, _, err := s.upload(ctx, *remote, items); err != nil {
+			return err
+		}
+	}
+	// Another game's trouble does not matter here.
+	left, err := s.waiting()
+	if err != nil {
+		return err
+	}
+	mine := func(it Item) bool { return it.Platform == v.Platform && it.Game == v.Game && it.Profile == v.Profile }
+	if slices.ContainsFunc(left, mine) {
+		return cmp.Or(fetched, errors.New("it changed meanwhile, try again"))
+	}
+	return nil
 }
 
 // CleanPath tidies a folder on a storage provider.
@@ -779,8 +901,9 @@ func (s *Service) keepNames(ctx context.Context) {
 	last := map[string]time.Time{}
 	for {
 		for _, src := range s.Sources {
-			if lib, ok := src.(Library); ok && (time.Since(last[src.ID()]) > namesEvery) && s.learn(ctx, lib) == nil {
-				last[src.ID()] = time.Now()
+			id := src.Info().ID
+			if lib, ok := src.(Library); ok && time.Since(last[id]) > namesEvery && s.learn(ctx, src.Info().Platform, lib) == nil {
+				last[id] = time.Now()
 			}
 		}
 		select {
@@ -794,7 +917,7 @@ func (s *Service) keepNames(ctx context.Context) {
 }
 
 // learn asks a library for names and for the covers of games that have saves.
-func (s *Service) learn(ctx context.Context, lib Library) error {
+func (s *Service) learn(ctx context.Context, platform string, lib Library) error {
 	names, err := lib.Names(ctx)
 	if err != nil {
 		return err
@@ -802,7 +925,7 @@ func (s *Service) learn(ctx context.Context, lib Library) error {
 	keyed := map[string]string{}
 	for id, n := range names {
 		if ValidGame(id) {
-			keyed[Save{Platform: lib.Platform(), Game: id}.GameKey()] = n
+			keyed[Save{Platform: platform, Game: id}.GameKey()] = n
 		}
 	}
 	if err := s.setNames(keyed); err != nil {
@@ -814,7 +937,7 @@ func (s *Service) learn(ctx context.Context, lib Library) error {
 	}
 	missing := false
 	for _, g := range games {
-		if g.Platform != lib.Platform() || g.Cover {
+		if g.Platform != platform || g.Cover {
 			continue
 		}
 		if b, err := lib.Cover(ctx, g.ID); err != nil || s.SetCover(g.Platform, g.ID, b) != nil {

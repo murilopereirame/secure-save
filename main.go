@@ -21,13 +21,18 @@ import (
 	"github.com/murilopereirame/secure-save/internal/api"
 	"github.com/murilopereirame/secure-save/internal/auth"
 	"github.com/murilopereirame/secure-save/internal/backup"
-	"github.com/murilopereirame/secure-save/internal/ps5"
 	"github.com/murilopereirame/secure-save/internal/rclone"
+	"github.com/murilopereirame/secure-save/internal/sources/ps5upload"
 	"github.com/murilopereirame/secure-save/internal/store"
 )
 
 //go:embed all:web/dist
 var web embed.FS
+
+// available lists the services saves can be pulled from. Each returns nil when it isn't turned on.
+var available = []func(*store.Store) backup.Source{
+	ps5upload.New,
+}
 
 func main() {
 	check := flag.Bool("healthcheck", false, "ask the running server whether it is well")
@@ -83,13 +88,11 @@ func run() error {
 	}
 
 	var sources []backup.Source
-	var console *ps5.Source
-	if addr := os.Getenv("PS5UPLOAD_URL"); addr != "" {
-		console = &ps5.Source{
-			Client: &ps5.Client{URL: addr, HTTP: &http.Client{Timeout: 10 * time.Minute}}, Store: st,
-			SavesDir: env("PS5UPLOAD_SAVES_DIR", "/ps5upload/saves"), RestoreDir: env("PS5UPLOAD_RESTORE_DIR", "/ps5upload/restore"),
+	for _, make := range available {
+		if src := make(st); src != nil {
+			sources = append(sources, src)
+			slog.Info("pulling saves", "source", src.Info().ID)
 		}
-		sources = append(sources, console)
 	}
 
 	svc, err := backup.New(backup.Config{
@@ -109,7 +112,7 @@ func run() error {
 	srv := &http.Server{
 		Addr: env("LISTEN", ":8080"),
 		Handler: (&api.Server{
-			Store: st, Auth: a, Backup: svc, Rclone: rc, PS5: console, Web: page,
+			Store: st, Auth: a, Backup: svc, Rclone: rc, Web: page,
 			MaxUpload: maxMB << 20, SecureCookie: os.Getenv("COOKIE_SECURE") == "true",
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -125,7 +128,7 @@ func run() error {
 		defer cancel()
 		_ = srv.Shutdown(quit)
 	}()
-	slog.Info("listening", "address", srv.Addr, "ps5upload", console != nil)
+	slog.Info("listening", "address", srv.Addr)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

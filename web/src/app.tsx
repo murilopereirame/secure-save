@@ -70,7 +70,7 @@ export function App() {
       {!session ? (
         <Loading error={error} />
       ) : session.state === "signed_in" ? (
-        <Shell session={session} onSignOut={reload} />
+        <Shell onSignOut={reload} />
       ) : (
         <SignIn key={session.state} setup={session.state === "setup"} onDone={reload} />
       )}
@@ -79,7 +79,7 @@ export function App() {
   )
 }
 
-function Shell({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+function Shell({ onSignOut }: { onSignOut: () => void }) {
   const [page, a, b] = useRoute()
   const [fast, setFast] = useState(true)
   const { data: status, error, reload } = useApi<Status>("/api/status", fast ? 1500 : 10000)
@@ -122,7 +122,7 @@ function Shell({ session, onSignOut }: { session: Session; onSignOut: () => void
           ) : page === "activity" ? (
             <Activity status={status} stamp={stamp} />
           ) : page === "consoles" ? (
-            <Consoles ps5upload={!!session.ps5upload} />
+            <Consoles />
           ) : page === "storage" ? (
             <Storage status={status} stamp={stamp} onChange={reload} />
           ) : (

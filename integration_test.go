@@ -3,9 +3,12 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -22,13 +25,30 @@ import (
 	"github.com/murilopereirame/secure-save/internal/api"
 	"github.com/murilopereirame/secure-save/internal/auth"
 	"github.com/murilopereirame/secure-save/internal/backup"
-	"github.com/murilopereirame/secure-save/internal/ps5"
 	"github.com/murilopereirame/secure-save/internal/rclone"
+	"github.com/murilopereirame/secure-save/internal/sources/ps5upload"
 	"github.com/murilopereirame/secure-save/internal/store"
 )
 
 // The whole path with the real rclone and restic: two WebDAV servers stand in for cloud
-// providers and a small HTTP server for ps5upload.
+// providers and fakePS5 for ps5upload.
+
+// shelf is the smallest possible source.
+type shelf struct{ broken atomic.Bool }
+
+func (*shelf) Info() backup.Info { return backup.Info{ID: "shelf", Name: "Shelf", Platform: "ps3"} }
+
+func (s *shelf) Offers(context.Context, bool) ([]backup.Offer, error) {
+	if s.broken.Load() {
+		return nil, errors.New("out of order")
+	}
+	return []backup.Offer{{
+		Save: backup.Save{Game: "BLES00001", Profile: "slot1", File: "save-2026-01-01.zip", Saved: time.Unix(1767225600, 0)},
+		Open: func(context.Context) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("a PS3 save")), nil
+		},
+	}}, nil
+}
 
 const pass = "correct horse battery"
 
@@ -128,44 +148,17 @@ func TestEverything(t *testing.T) {
 	rcAddr := freePort(t)
 	start(t, rcAddr, "rcd", "--rc-addr", rcAddr, "--rc-user", "app", "--rc-pass", "rcpass")
 
-	// ps5upload
-	saves, restores := t.TempDir(), t.TempDir()
-	zipName := "PPSA01234_user1a2b3c4d_2026-12-01_101500.zip"
-	var restored atomic.Value
-	var passes atomic.Int64
-	fake := http.NewServeMux()
-	fake.HandleFunc("GET /api/save-backup", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"settings":{"enabled":true,"interval_minutes":10},"status":{"running":false,"last_at":%d,"last_error":null}}`, passes.Load())
-	})
-	fake.HandleFunc("PUT /api/save-backup", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "{}") })
-	fake.HandleFunc("POST /api/save-backup/run", func(w http.ResponseWriter, _ *http.Request) {
-		passes.Add(1)
-		w.WriteHeader(http.StatusAccepted)
-		io.WriteString(w, "{}")
-	})
-	fake.HandleFunc("GET /api/ps5/apps/installed", func(w http.ResponseWriter, _ *http.Request) {
-		io.WriteString(w, `{"titles":[{"title_id":"PPSA01234","title_name":"A PS5 Game"}]}`)
-	})
-	fake.HandleFunc("GET /api/ps5/app-icon", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "\x89PNG\r\n\x1a\n") })
-	fake.HandleFunc("GET /api/ps5/saves/list", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"saves":[{"title_id":"PPSA01234","user_id":%d,"path":"/user/home/1a2b3c4d/savedata_prospero/PPSA01234","size":1,"mtime":1,"kind":"ps5"}]}`, 0x1a2b3c4d)
-	})
-	fake.HandleFunc("POST /api/save-backup/restore-file", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Zip  string `json:"zip"`
-			Path string `json:"save_path"`
-			User uint32 `json:"user_id"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		b, _ := os.ReadFile(in.Zip)
-		restored.Store(b)
-		if in.User != 0x1a2b3c4d || !strings.HasSuffix(in.Path, "PPSA01234") {
-			w.WriteHeader(http.StatusBadRequest)
-		}
-		io.WriteString(w, `{"ok":true}`)
-	})
-	ps5upload := httptest.NewServer(fake)
-	t.Cleanup(ps5upload.Close)
+	// ps5upload, and another service to pull from
+	const folder = "/user/home/1a2b3c4d/savedata_prospero/PPSA01234"
+	hourAgo := time.Now().Add(-time.Hour).Unix()
+	console := &fakePS5{
+		Names: map[string]string{"PPSA01234": "A PS5 Game"},
+		Files: map[string]map[string]string{folder: {"sdimg_main": "a PS5 save", "main.bin": "key", "sce_sys/param.sfo": "info"}},
+		Times: map[string]int64{folder: hourAgo},
+	}
+	engine := httptest.NewServer(console)
+	t.Cleanup(engine.Close)
+	shelf := &shelf{}
 
 	// the app
 	st, err := store.Open(t.TempDir(), strings.Repeat("s", 32))
@@ -173,13 +166,13 @@ func TestEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc := &rclone.Client{URL: "http://" + rcAddr, User: "app", Pass: "rcpass", HTTP: http.DefaultClient}
-	src := &ps5.Source{Client: &ps5.Client{URL: ps5upload.URL, HTTP: http.DefaultClient}, Store: st, SavesDir: saves, RestoreDir: restores}
-	svc, err := backup.New(backup.Config{Store: st, Rclone: rc, ServeHost: "127.0.0.1", ResticBin: "restic", DataDir: t.TempDir(), Sources: []backup.Source{src}})
+	ps5 := &ps5upload.Source{Client: &ps5upload.Client{URL: engine.URL, HTTP: http.DefaultClient}, Store: st}
+	svc, err := backup.New(backup.Config{Store: st, Rclone: rc, ServeHost: "127.0.0.1", ResticBin: "restic", DataDir: t.TempDir(), Sources: []backup.Source{shelf, ps5}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := auth.New(st)
-	app := httptest.NewServer((&api.Server{Store: st, Auth: a, Backup: svc, Rclone: rc, PS5: src, MaxUpload: 1 << 20,
+	app := httptest.NewServer((&api.Server{Store: st, Auth: a, Backup: svc, Rclone: rc, MaxUpload: 1 << 20,
 		Web: fstest.MapFS{"index.html": {Data: []byte("page")}}}).Handler())
 	t.Cleanup(app.Close)
 	go svc.Run(t.Context())
@@ -189,7 +182,7 @@ func TestEverything(t *testing.T) {
 	stranger := &browser{t, app.URL, &http.Client{}}
 
 	// signing in
-	for _, p := range []string{"/api/status", "/api/games", "/api/providers", "/api/storage", "/api/devices", "/api/activity", "/api/ps5upload", "/api/v1/ping", "/api/v1/saves"} {
+	for _, p := range []string{"/api/status", "/api/games", "/api/providers", "/api/storage", "/api/devices", "/api/activity", "/api/sources", "/api/v1/ping", "/api/v1/saves"} {
 		stranger.call(401, "GET", p, nil, nil)
 	}
 	stranger.call(403, "POST", "/api/setup", map[string]string{"code": "no", "username": "me", "password": pass}, nil)
@@ -293,25 +286,30 @@ func TestEverything(t *testing.T) {
 		t.Fatalf("a PS2 read an Xbox save: %d", s)
 	}
 
-	// ps5upload
-	me.call(400, "PUT", "/api/ps5upload", map[string]any{"console": "8.8.8.8", "interval": 10}, nil)
-	me.call(200, "PUT", "/api/ps5upload", map[string]any{"console": "192.168.1.50", "interval": 10}, nil)
-	var z bytes.Buffer
-	zw := zip.NewWriter(&z)
-	f, _ := zw.Create("PPSA01234/sdimg")
-	io.WriteString(f, "a PS5 save")
-	zw.Close()
-	file := filepath.Join(saves, "PPSA01234", zipName)
-	_ = os.MkdirAll(filepath.Dir(file), 0o755)
-	if err := os.WriteFile(file, z.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
+	// the PS5, through ps5upload
+	var sources []struct {
+		ID                        string
+		Ready, Configurable, Find bool
+		Error                     string
 	}
-	_ = os.Chtimes(file, time.Now(), time.Now().Add(-time.Minute))
+	me.call(200, "GET", "/api/sources", nil, &sources)
+	if len(sources) != 2 || sources[0].Configurable || !sources[0].Ready || sources[1].Ready || !sources[1].Find || sources[1].Error != "" {
+		t.Fatalf("%+v", sources)
+	}
+	var found []backup.Found
+	me.call(200, "POST", "/api/sources/ps5upload/find", nil, &found)
+	if len(found) != 1 || found[0].Name != "PS5-123" {
+		t.Fatalf("%+v", found)
+	}
+	me.call(404, "POST", "/api/sources/shelf/find", nil, nil)
+	me.call(400, "PUT", "/api/sources/ps5upload", map[string]string{"console": "8.8.8.8", "interval": "10"}, nil)
+	console.with(func() { console.Off = true })
+	me.call(502, "PUT", "/api/sources/ps5upload", map[string]string{"console": "192.168.1.50", "interval": "10"}, nil)
+	console.with(func() { console.Off = false })
+	me.call(200, "PUT", "/api/sources/ps5upload", map[string]string{"console": "192.168.1.50", "interval": "10"}, nil)
 	me.call(200, "POST", "/api/backup", nil, nil)
 	eventually(t, "the PS5 save", func() bool { return len(game("ps5/PPSA01234").Versions) == 1 })
-	if passes.Load() != 1 {
-		t.Fatal("ps5upload was not asked for new saves")
-	}
+	eventually(t, "the other service's save", func() bool { return len(game("ps3/BLES00001").Versions) == 1 })
 	idle := func() bool {
 		var s backup.Status
 		me.call(200, "GET", "/api/status", nil, &s)
@@ -322,20 +320,93 @@ func TestEverything(t *testing.T) {
 	}
 	eventually(t, "the end of the run", idle)
 	p := game("ps5/PPSA01234").Versions[0]
-	if !p.Restorable {
-		t.Fatal("a PS5 save must be restorable")
+	if !p.Restorable || game("ps3/BLES00001").Versions[0].Restorable {
+		t.Fatal("only the PS5 save can be put back")
 	}
-	me.call(200, "POST", "/api/versions/"+p.ID+"/restore", nil, nil)
-	if got, _ := restored.Load().([]byte); !bytes.Equal(got, z.Bytes()) {
-		t.Fatal("the PS5 got a different file back")
+
+	// A save is only replaced once the one there now is stored.
+	restore := func(want int) {
+		t.Helper()
+		eventually(t, "a quiet moment", idle)
+		me.call(want, "POST", "/api/versions/"+p.ID+"/restore", nil, nil)
 	}
-	if left, _ := os.ReadDir(restores); len(left) != 0 {
-		t.Fatal("the restored file was left behind")
+	change := func(content string, at int64) {
+		console.with(func() { console.Files[folder]["sdimg_main"], console.Times[folder] = content, at })
+	}
+	console.with(func() { console.Off = true })
+	restore(502)
+	console.with(func() { console.Off, console.Running = false, "PPSA01234" })
+	restore(502)
+	console.with(func() { console.Running = "" })
+	change("just written", time.Now().Unix())
+	restore(502)
+	change("being written", hourAgo+60)
+	console.with(func() {
+		console.Meddle = func(string) { console.Files[folder]["main.bin"] = fmt.Sprint(time.Now().UnixNano()) }
+	})
+	restore(502)
+	console.with(func() {
+		if console.Restored != nil {
+			t.Fatal("a save that was not backed up was replaced")
+		}
+		console.Meddle, console.Files[folder]["main.bin"] = nil, "key"
+	})
+	change("newer", hourAgo+120)
+	restore(200)
+	if n := len(game("ps5/PPSA01234").Versions); n != 2 {
+		t.Fatalf("%d versions after restoring, wanted the replaced save too", n)
 	}
 	s, b, h := me.raw("GET", "/api/versions/"+p.ID+"/download", nil, nil)
-	if s != 200 || !bytes.Equal(b, z.Bytes()) || !strings.Contains(h.Get("Content-Disposition"), zipName) {
+	if s != 200 || !strings.Contains(h.Get("Content-Disposition"), "PPSA01234_user1a2b3c4d_") {
 		t.Fatalf("download: %d %v", s, h)
 	}
+	console.with(func() {
+		if !bytes.Equal(console.Restored[folder], b) || len(console.uploads) != 0 {
+			t.Fatal("the PS5 got a different file back, or it was left behind")
+		}
+	})
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside := map[string]string{}
+	for _, f := range z.File {
+		r, _ := f.Open()
+		c, _ := io.ReadAll(r)
+		inside[f.Name] = string(c)
+	}
+	want := map[string]string{"PPSA01234/": "", "PPSA01234/sdimg_main": "a PS5 save", "PPSA01234/main.bin": "key", "PPSA01234/sce_sys/param.sfo": "info"}
+	if !maps.Equal(inside, want) || !strings.Contains(z.Comment, `"user":"1a2b3c4d"`) {
+		t.Fatalf("%v %q", inside, z.Comment)
+	}
+
+	// The PS5 is not asked every time, and may be off. One failing service does not stop the rest.
+	eventually(t, "a quiet moment", idle)
+	asked := 0
+	console.with(func() { asked, console.Off = console.Asked, true })
+	push(202, "4D5307E6/player2/save.bin", "someone else's")
+	eventually(t, "player 2's save", func() bool { return len(game("xbox360/4D5307E6").Versions) == 3 && idle() })
+	console.with(func() {
+		if console.Asked != asked {
+			t.Fatal("the PS5 was asked too soon")
+		}
+		console.Off = false
+	})
+	shelf.broken.Store(true)
+	push(202, "4D5307E6/player3/save.bin", "a third")
+	eventually(t, "player 3's save", func() bool { return len(game("xbox360/4D5307E6").Versions) == 4 })
+	var status backup.Status
+	eventually(t, "the failure to show", func() bool {
+		me.call(200, "GET", "/api/status", nil, &status)
+		return strings.Contains(status.Error, "Shelf: out of order")
+	})
+	shelf.broken.Store(false)
+	me.call(200, "POST", "/api/backup", nil, nil)
+	eventually(t, "the failure to clear", func() bool {
+		status = backup.Status{}
+		me.call(200, "GET", "/api/status", nil, &status)
+		return status.Error == "" && status.Phase == "idle"
+	})
 
 	// moving to another provider
 	_ = os.Mkdir(filepath.Join(clouds[1], "photos"), 0o755)
@@ -355,7 +426,7 @@ func TestEverything(t *testing.T) {
 	}
 	me.call(200, "POST", "/api/storage/test", nil, nil)
 	push(202, "4D5307E6/player1/save.bin?saved=1700000400", "third")
-	eventually(t, "a save after the move", func() bool { return len(game("xbox360/4D5307E6").Versions) == 3 })
+	eventually(t, "a save after the move", func() bool { return len(game("xbox360/4D5307E6").Versions) == 5 })
 	if s, b, _ := stranger.raw("GET", "/api/v1/versions/"+list.Saves[1].ID, key, nil); s != 200 || string(b) != "first" {
 		t.Fatalf("an old version after the move: %d %q", s, b)
 	}
@@ -382,7 +453,7 @@ func TestEverything(t *testing.T) {
 	if err := fresh.Connect(t.Context(), again, password); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(fresh.Versions("", "", "")); n != 4 {
-		t.Fatalf("%d versions on the new server, wanted 4", n)
+	if n := len(fresh.Versions("", "", "")); n != 8 {
+		t.Fatalf("%d versions on the new server, wanted 8", n)
 	}
 }

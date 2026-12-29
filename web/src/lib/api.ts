@@ -73,7 +73,7 @@ export function useApi<T>(path: string, every = 0) {
   return { data: current.data, error: current.error, reload }
 }
 
-export type Session = { state: "setup" | "signed_out" | "signed_in"; ps5upload?: boolean }
+export type Session = { state: "setup" | "signed_out" | "signed_in" }
 export type Remote = { name: string; type: string; provider: string; path: string }
 export type Save = { platform: string; game: string; profile: string; file: string; saved: string; source: string }
 export type Status = {
@@ -112,3 +112,15 @@ export type Option = {
 }
 export type Provider = { Name: string; Prefix: string; Description: string; Options: Option[] | null }
 export type Question = { state: string; option: Option; error?: string }
+export type Source = {
+  id: string
+  name: string
+  help: string
+  ready: boolean
+  summary: string
+  error?: string
+  configurable: boolean
+  find: boolean
+  fields: { key: string; label: string; value: string; placeholder?: string; number?: boolean; min?: number; max?: number; find?: boolean }[] | null
+}
+export type Found = { value: string; name: string }

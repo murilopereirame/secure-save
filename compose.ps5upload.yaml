@@ -4,9 +4,6 @@ services:
       - ps5upload
     environment:
       PS5UPLOAD_URL: http://ps5upload:19113
-    volumes:
-      - ./data/ps5upload/saves:/ps5upload/saves:ro
-      - ./data/ps5upload/restore:/ps5upload/restore
 
   ps5upload:
     image: ghcr.io/phantomptr/ps5upload-engine-webui:latest
@@ -15,11 +12,8 @@ services:
     environment:
       PS5UPLOAD_ALLOW_IP: ${LAN_SUBNET:?run ./setup.sh ps5upload},${BACKEND_SUBNET:-172.30.50.0/28}
       PS5UPLOAD_PKG_HOST_IP: ${PS5UPLOAD_IP:?choose a free address in .env}
-      PS5UPLOAD_BROWSE_ROOTS: /ps5upload
     volumes:
-      - ./data/ps5upload/config:/data
-      - ./data/ps5upload/saves:/ps5upload/saves
-      - ./data/ps5upload/restore:/ps5upload/restore
+      - ./data/ps5upload:/data
     networks:
       backend:
       lan:

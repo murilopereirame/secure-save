@@ -57,16 +57,16 @@ type Device struct {
 
 // State is everything the app remembers.
 type State struct {
-	Username      string            `json:"username,omitempty"`
-	PasswordHash  string            `json:"password_hash,omitempty"`
-	Sessions      []Session         `json:"sessions,omitempty"`
-	Remote        *Remote           `json:"remote,omitempty"`
-	ResticKey     string            `json:"restic_key,omitempty"`     // sealed
-	ServePassword string            `json:"serve_password,omitempty"` // sealed
-	Devices       []Device          `json:"devices,omitempty"`
-	Consoles      map[string]string `json:"consoles,omitempty"` // source id to console address
-	Games         map[string]string `json:"games,omitempty"`    // "platform/game" to its name
-	Runs          []Run             `json:"runs,omitempty"`
+	Username      string                       `json:"username,omitempty"`
+	PasswordHash  string                       `json:"password_hash,omitempty"`
+	Sessions      []Session                    `json:"sessions,omitempty"`
+	Remote        *Remote                      `json:"remote,omitempty"`
+	ResticKey     string                       `json:"restic_key,omitempty"`     // sealed
+	ServePassword string                       `json:"serve_password,omitempty"` // sealed
+	Devices       []Device                     `json:"devices,omitempty"`
+	Sources       map[string]map[string]string `json:"sources,omitempty"` // source id to its settings
+	Games         map[string]string            `json:"games,omitempty"`   // "platform/game" to its name
+	Runs          []Run                        `json:"runs,omitempty"`
 }
 
 // Store is the state file. It is safe for concurrent use.
@@ -179,4 +179,18 @@ func (s *Store) Unseal(sealed string) (string, error) {
 		return "", errors.New("wrong key for secret")
 	}
 	return string(p), nil
+}
+
+// Source returns a source's own settings. Don't change the map.
+func (s *Store) Source(id string) map[string]string { return s.Get().Sources[id] }
+
+// SetSource replaces a source's settings.
+func (s *Store) SetSource(id string, settings map[string]string) error {
+	return s.Update(func(st *State) error {
+		if st.Sources == nil {
+			st.Sources = map[string]map[string]string{}
+		}
+		st.Sources[id] = settings
+		return nil
+	})
 }
