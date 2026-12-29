@@ -27,7 +27,7 @@ var errMissing = errors.New("not there")
 // New returns every catalog.
 func New() []backup.Catalog {
 	return catalogs(&http.Client{
-		Timeout: 2 * time.Minute,
+		Timeout: 5 * time.Minute, // the longest list is 28 MB
 		// The sites are fixed, and none of them should send us elsewhere.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	})
@@ -37,19 +37,21 @@ func catalogs(c *http.Client) []backup.Catalog {
 	web := &web{c}
 	return []backup.Catalog{
 		&playStation{web},
-		&list{web: web, platform: "ps3", id: serial(""), names: ps3Names, picture: "aldostools/Resources/main/COV/%s.JPG"},
-		&list{web: web, platform: "vita", id: serial(""), names: vitaNames, picture: "andiweli/hexflow-covers/main/Covers/PSVita/%s.png"},
-		&list{web: web, platform: "psp", id: serial(""), names: pspNames, picture: "andiweli/hexflow-covers/main/Covers/PSP/%s.png"},
-		&list{web: web, platform: "ps2", id: serial("-"), names: ps2Names, picture: "xlenore/ps2-covers/main/covers/default/%s.jpg"},
-		&list{web: web, platform: "ps1", id: serial("-"), names: ps1Names, picture: "xlenore/psx-covers/main/covers/default/%s.jpg"},
-		&list{web: web, platform: "xbox360", id: titleID, names: xbox360Names, picture: "xenia-manager/x360db/main/titles/%s/artwork/boxart.jpg"},
+		&list{web: web, platform: "ps3", id: serial(""), names: ps3Names, picture: at("aldostools/Resources/main/COV/%s.JPG")},
+		&list{web: web, platform: "vita", id: serial(""), names: vitaNames, picture: at("andiweli/hexflow-covers/main/Covers/PSVita/%s.png")},
+		&list{web: web, platform: "psp", id: serial(""), names: pspNames, picture: at("andiweli/hexflow-covers/main/Covers/PSP/%s.png")},
+		&list{web: web, platform: "ps2", id: serial("-"), names: ps2Names, picture: at("xlenore/ps2-covers/main/covers/default/%s.jpg")},
+		&list{web: web, platform: "ps1", id: serial("-"), names: ps1Names, picture: at("xlenore/psx-covers/main/covers/default/%s.jpg")},
+		&list{web: web, platform: "xbox360", id: titleID, names: xbox360Names, picture: at("xenia-manager/x360db/main/titles/%s/artwork/boxart.jpg")},
+		&list{web: web, platform: "xbox", id: titleID, names: xboxNames, picture: xboxPicture},
+		&nintendoSwitch{web},
 	}
 }
 
 type web struct{ http *http.Client }
 
-// get reads a file, up to max bytes.
-func (w *web) get(ctx context.Context, url string, max int64) ([]byte, error) {
+// open starts reading a file.
+func (w *web) open(ctx context.Context, url string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -59,15 +61,26 @@ func (w *web) get(ctx context.Context, url string, max int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
 	switch res.StatusCode {
 	case http.StatusOK:
+		return res.Body, nil
 	case http.StatusNotFound:
-		return nil, errMissing
+		err = errMissing
 	default:
-		return nil, fmt.Errorf("%s: %s", url, res.Status)
+		err = fmt.Errorf("%s: %s", url, res.Status)
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, max+1))
+	res.Body.Close()
+	return nil, err
+}
+
+// get reads a whole file, of up to max bytes.
+func (w *web) get(ctx context.Context, url string, max int64) ([]byte, error) {
+	body, err := w.open(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	b, err := io.ReadAll(io.LimitReader(body, max+1))
 	if err == nil && int64(len(b)) > max {
 		err = fmt.Errorf("%s is too large", url)
 	}
@@ -91,7 +104,12 @@ type list struct {
 	platform string
 	id       func(game string) string // the id as the lists spell it, or "" if it is not one
 	names    func(ctx context.Context, w *web, add func(id, name string)) error
-	picture  string // the address of a cover, with %s for the id
+	picture  func(id string) string // the address of its cover, or ""
+}
+
+// at is a picture on GitHub, with %s for the id.
+func at(file string) func(string) string {
+	return func(id string) string { return github + fmt.Sprintf(file, id) }
 }
 
 func (l *list) Platforms() []string { return []string{l.platform} }
@@ -104,7 +122,11 @@ func (l *list) Find(ctx context.Context, games []string) (map[string]backup.Deta
 			continue
 		}
 		wanted[id] = append(wanted[id], g)
-		out[g] = backup.Details{Cover: l.cover(github + fmt.Sprintf(l.picture, id))}
+		var d backup.Details
+		if url := l.picture(id); url != "" {
+			d.Cover = l.cover(url)
+		}
+		out[g] = d
 	}
 	if len(wanted) == 0 {
 		return out, nil

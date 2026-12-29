@@ -4,18 +4,23 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 var (
 	// Homebrew spells serials in several ways, and may add to them: SLUS-20312, SLUS_203.12, BASLUS-20312SAVE.
-	serialPattern  = regexp.MustCompile(`([A-Z]{4})[-_. ]?(\d{3})[._]?(\d{2})(?:\D|$)`)
-	titleIDPattern = regexp.MustCompile(`^(?:0X)?([0-9A-F]{8})$`)
-	extraPattern   = regexp.MustCompile(`\((DLC|Theme|Avatar|Update|Demo|Trial)`)
+	serialPattern    = regexp.MustCompile(`([A-Z]{4})[-_. ]?(\d{3})[._]?(\d{2})(?:\D|$)`)
+	titleIDPattern   = regexp.MustCompile(`^(?:0X)?([0-9A-F]{8})$`)
+	publisherPattern = regexp.MustCompile(`^[A-Z0-9]{2}$`)
+	extraPattern     = regexp.MustCompile(`\((DLC|Theme|Avatar|Update|Demo|Trial)`)
 )
 
 // serial reads a PlayStation serial and spells it with sep between its letters and digits.
@@ -29,7 +34,7 @@ func serial(sep string) func(string) string {
 	}
 }
 
-// titleID reads an Xbox 360 title id.
+// titleID reads the title id of an Xbox or Xbox 360 game.
 func titleID(game string) string {
 	if m := titleIDPattern.FindStringSubmatch(strings.ToUpper(game)); m != nil {
 		return m[1]
@@ -202,4 +207,39 @@ func xbox360Names(ctx context.Context, w *web, add func(id, name string)) error 
 		}
 	}
 	return nil
+}
+
+func xboxNames(ctx context.Context, w *web, add func(id, name string)) error {
+	var games []struct{ Title, Serial string }
+	b, err := w.get(ctx, github+"igiteam/xbox-covers/master/xboxgames.json", maxList)
+	if err == nil {
+		err = json.Unmarshal(b, &games)
+	}
+	for _, g := range games {
+		add(g.Serial, g.Title)
+	}
+	// This one also has demos and compilations. Its keys start with the number on the disc.
+	var discs map[string]struct{ Name string }
+	b, derr := w.get(ctx, github+"MobCat/MobCats-original-xbox-game-list/main/redump-xbox-info.json", maxList)
+	if derr == nil {
+		derr = json.Unmarshal(b, &discs)
+	}
+	for _, key := range slices.Sorted(maps.Keys(discs)) {
+		if len(key) < 5 {
+			continue
+		}
+		if n, err := strconv.ParseUint(key[2:5], 10, 16); err == nil {
+			add(fmt.Sprintf("%X%04X", key[:2], n), discs[key].Name)
+		}
+	}
+	return errors.Join(err, derr)
+}
+
+// xboxPicture finds a cover by the number on the disc, which the title id is made of: 4D530004 is MS-004.
+func xboxPicture(id string) string {
+	b, err := hex.DecodeString(id)
+	if err != nil || len(b) != 4 || !publisherPattern.Match(b[:2]) {
+		return ""
+	}
+	return fmt.Sprintf("%sigiteam/xbox-covers/master/titles/%s/%03d/cover_front.jpg", github, b[:2], int(b[2])<<8|int(b[3]))
 }

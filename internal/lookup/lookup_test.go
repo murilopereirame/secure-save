@@ -47,6 +47,8 @@ func TestNames(t *testing.T) {
 		"PlayStation Vita.dat":            "game (\n\tname \"Other Name (USA)\"\n\tserial \"PCSE-00001\"\n)\n",
 		"PSP.data.json":                   `{"ULUS-10041": {"title": "On the Road (Demo)"}, "ULES-00151": {"title": ["The League", "La Ligue"]}}`,
 		"GameIndex.yaml":                  "# list\nSLUS-20312:\n  name: \"Tenth \\\"Story\\\"\"\n  gsHWFixes:\n    name: \"no\"\nSLPS-25050:\n  name: \"十\"\n  name-en: \"Ten\"\n",
+		"xboxgames.json":                  `[{"title": "First", "serial": "4d530004"}]`,
+		"redump-xbox-info.json":           `{"MS00402A": {"Name": "Not this"}, "MS01202A": {"Name": "Disc Only"}, "x": {}}`,
 		"x360db/main/games.json":          `[{"id": "4D5307E6", "alternative_id": ["4D5307FF"], "title": "Third"}]`,
 	}}
 	for _, c := range []struct{ platform, game, name string }{
@@ -61,6 +63,8 @@ func TestNames(t *testing.T) {
 		{"ps2", "BASLUS-20312SAVE", `Tenth "Story"`},
 		{"ps2", "SLUS_203.12", `Tenth "Story"`},
 		{"ps2", "SLPS-25050", "Ten"},
+		{"xbox", "4D530004", "First"},
+		{"xbox", "0x4d53000c", "Disc Only"},
 		{"xbox360", "4d5307e6", "Third"},
 		{"xbox360", "4D5307FF", "Third"},
 	} {
@@ -145,5 +149,44 @@ func TestPlayStation(t *testing.T) {
 	delete(web.files, "/psn/!.jsonl")
 	if got, err := web.find(t, "ps4", "CUSA00002"); err == nil || got["CUSA00002"].Name != "American" {
 		t.Errorf("%v %v", got, err)
+	}
+}
+
+func TestXboxPicture(t *testing.T) {
+	for id, want := range map[string]string{
+		"4D530004": github + "igiteam/xbox-covers/master/titles/MS/004/cover_front.jpg",
+		"45410083": github + "igiteam/xbox-covers/master/titles/EA/131/cover_front.jpg",
+		"2E2E0001": "", // "..", not a publisher
+		"FFFF0001": "",
+	} {
+		if got := xboxPicture(id); got != want {
+			t.Errorf("%s: %q, wanted %q", id, got, want)
+		}
+	}
+}
+
+func TestSwitch(t *testing.T) {
+	web := &internet{files: map[string]string{
+		"US.en.json": `{
+"1": {"id": "0100000000010000", "name": "Odd Hat – Switch 2 Edition", "iconUrl": "https://img-eshop.cdn.nintendo.net/i/two.jpg", "category": ["x"]},
+"2": {"id": "0100000000010000", "name": "Odd Hat", "iconUrl": "https://img-eshop.cdn.nintendo.net/i/one.jpg", "category": null},
+"3": {"id": "0100000000010000", "name": "Odd Hat Bundle", "iconUrl": null},
+"4": {"id": "0100000000020000", "name": null, "iconUrl": null},
+"5": {"id": "0100000000030000", "name": "Elsewhere", "iconUrl": "https://example.com/x.jpg"}}`,
+		"/i/one.jpg": "one",
+	}}
+	got, err := web.find(t, "switch", "0100000000010000", "0x0100000000020000", "0100000000030000", "homebrew")
+	if err != nil || len(got) != 2 || got["0100000000010000"].Name != "Odd Hat" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if b, err := got["0100000000010000"].Cover(t.Context()); string(b) != "one" || err != nil {
+		t.Errorf("%q %v", b, err)
+	}
+	if d := got["0100000000030000"]; d.Name != "Elsewhere" || d.Cover != nil {
+		t.Errorf("a picture from another site was accepted: %+v", d)
+	}
+	web.files["US.en.json"] = `{"1": {"id": "01`
+	if _, err := web.find(t, "switch", "0100000000010000"); err == nil {
+		t.Error("a list that was cut off was not reported")
 	}
 }

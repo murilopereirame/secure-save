@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	lookupAgain = 24 * time.Hour // for games that are not in a catalog
-	lookupRetry = time.Hour      // when a catalog could not be reached
+	lookupAgain = 7 * 24 * time.Hour // for games that are not in a catalog, as the lists are long and change slowly
+	lookupRetry = time.Hour          // when a catalog could not be reached
 )
 
 // Catalog is a public list on the internet that knows games by their id.

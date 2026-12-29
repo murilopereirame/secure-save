@@ -39,7 +39,7 @@ function LookupCard() {
           Online titles and covers
         </h2>
         <p id="lookup-about" className="text-muted-foreground">
-          Finds titles and covers that your consoles didn't send{lookup && `, for ${list.format(lookup.platforms)} games`}. GitHub and PlayStation's picture server can see which covers are fetched.
+          Finds titles and covers that your consoles didn't send{lookup && `, for ${list.format(lookup.platforms)} games`}. GitHub, PlayStation and Nintendo can see which covers are fetched.
         </p>
         <Problem>{error}</Problem>
       </div>
