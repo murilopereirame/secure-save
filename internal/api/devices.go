@@ -24,23 +24,29 @@ const (
 )
 
 type deviceView struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Platform string    `json:"platform"`
-	Created  time.Time `json:"created"`
-	LastSeen time.Time `json:"last_seen,omitzero"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Platform     string    `json:"platform"`
+	PlatformName string    `json:"platform_name"`
+	Created      time.Time `json:"created"`
+	LastSeen     time.Time `json:"last_seen,omitzero"`
 }
 
-func view(d store.Device) deviceView {
-	return deviceView{d.ID, d.Name, d.Platform, d.Created, d.LastSeen}
+func view(d store.Device, platforms map[string]string) deviceView {
+	return deviceView{d.ID, d.Name, d.Platform, backup.PlatformName(platforms, d.Platform), d.Created, d.LastSeen}
 }
 
 func (s *Server) devices(http.ResponseWriter, *http.Request) (any, error) {
+	st := s.Store.Get()
 	out := []deviceView{}
-	for _, d := range s.Store.Get().Devices {
-		out = append(out, view(d))
+	for _, d := range st.Devices {
+		out = append(out, view(d, st.Platforms))
 	}
 	return out, nil
+}
+
+func (s *Server) platforms(http.ResponseWriter, *http.Request) (any, error) {
+	return backup.Platforms(s.Store.Get().Platforms), nil
 }
 
 func hashKey(key string) string {
@@ -60,19 +66,31 @@ func (s *Server) addDevice(w http.ResponseWriter, r *http.Request) (any, error) 
 	if in.Name == "" || len(in.Name) > 60 {
 		return nil, bad("enter a name of at most 60 characters")
 	}
-	if !backup.ValidPlatform(in.Platform) {
-		return nil, bad("platform must be 1 to 20 lower-case letters, digits or dashes")
+	p, err := backup.ParsePlatform(in.Platform)
+	if err != nil {
+		return nil, bad("%w", err)
 	}
 	key := keyPrefix + auth.Token(20)
-	d := store.Device{ID: auth.Token(8), Name: in.Name, Platform: in.Platform, Hash: hashKey(key), Created: time.Now().UTC()}
+	d := store.Device{ID: auth.Token(8), Name: in.Name, Platform: p.ID, Hash: hashKey(key), Created: time.Now().UTC()}
 	err = s.Store.Update(func(st *store.State) error {
 		if len(st.Devices) >= maxDevices {
 			return bad("remove a device first")
 		}
 		st.Devices = append(st.Devices, d)
+		// Keep the name even when the device is removed, as its saves stay. An id typed again
+		// is not a better name than the one there is.
+		if p.Name != p.ID && backup.PlatformName(nil, p.ID) == p.ID {
+			if st.Platforms == nil {
+				st.Platforms = map[string]string{}
+			}
+			st.Platforms[p.ID] = p.Name
+		}
 		return nil
 	})
-	return map[string]any{"device": view(d), "key": key}, err
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"device": view(d, s.Store.Get().Platforms), "key": key}, nil
 }
 
 func (s *Server) deleteDevice(_ http.ResponseWriter, r *http.Request) (any, error) {

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -182,7 +183,7 @@ func TestEverything(t *testing.T) {
 	stranger := &browser{t, app.URL, &http.Client{}}
 
 	// signing in
-	for _, p := range []string{"/api/status", "/api/games", "/api/providers", "/api/storage", "/api/devices", "/api/activity", "/api/sources", "/api/v1/ping", "/api/v1/saves"} {
+	for _, p := range []string{"/api/status", "/api/games", "/api/providers", "/api/storage", "/api/devices", "/api/platforms", "/api/activity", "/api/sources", "/api/v1/ping", "/api/v1/saves"} {
 		stranger.call(401, "GET", p, nil, nil)
 	}
 	stranger.call(403, "POST", "/api/setup", map[string]string{"code": "no", "username": "me", "password": pass}, nil)
@@ -260,7 +261,7 @@ func TestEverything(t *testing.T) {
 	eventually(t, "its second version", func() bool { return len(game("xbox360/4D5307E6").Versions) == 2 })
 	push(200, "4D5307E6/player1/save.bin?saved=1700000300", "second")
 	g := game("xbox360/4D5307E6")
-	if g.Game.Name != "An Xbox Game" || g.Versions[0].Restorable || g.Versions[0].Size != 6 {
+	if g.Game.Name != "An Xbox Game" || g.Game.PlatformName != "Xbox 360" || g.Versions[0].Restorable || g.Versions[0].Size != 6 {
 		t.Fatalf("%+v", g)
 	}
 	me.call(409, "POST", "/api/versions/"+g.Versions[0].ID+"/restore", nil, nil)
@@ -284,6 +285,27 @@ func TestEverything(t *testing.T) {
 	other := map[string]string{"Authorization": "Bearer " + added.Key}
 	if s, _, _ := stranger.raw("GET", "/api/v1/versions/"+list.Saves[1].ID, other, nil); s != 404 {
 		t.Fatalf("a PS2 read an Xbox save: %d", s)
+	}
+
+	// a console type nobody thought of keeps the name it was given, also without its device
+	var deck struct {
+		Device struct {
+			ID, Platform string
+			PlatformName string `json:"platform_name"`
+		}
+	}
+	for _, typed := range []string{"Steam Deck", "steam-deck"} {
+		me.call(200, "POST", "/api/devices", map[string]string{"name": "Handheld", "platform": typed}, &deck)
+		if deck.Device.Platform != "steam-deck" || deck.Device.PlatformName != "Steam Deck" {
+			t.Fatalf("%+v", deck)
+		}
+		me.call(200, "DELETE", "/api/devices/"+deck.Device.ID, nil, nil)
+	}
+	me.call(400, "POST", "/api/devices", map[string]string{"name": "Handheld", "platform": "!?"}, nil)
+	var platforms []backup.Platform
+	me.call(200, "GET", "/api/platforms", nil, &platforms)
+	if !slices.Contains(platforms, backup.Platform{ID: "steam-deck", Name: "Steam Deck"}) {
+		t.Fatalf("%+v", platforms)
 	}
 
 	// the PS5, through ps5upload

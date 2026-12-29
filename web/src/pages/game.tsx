@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api, useApi, type Game, type Version } from "@/lib/api"
-import { platformName, size, when } from "@/lib/format"
+import { size, when } from "@/lib/format"
 
 export function GamePage({ platform, id, stamp, busy: working }: { platform: string; id: string; stamp: string; busy: boolean }) {
   const { data, error, reload } = useApi<{ game: Game; versions: Version[] }>(`/api/games/${platform}/${id}`)
@@ -26,7 +26,7 @@ export function GamePage({ platform, id, stamp, busy: working }: { platform: str
   const { game, versions } = data
   const slots = new Set(versions.map((v) => `${v.profile}/${v.source === "device" ? v.file : ""}`)).size > 1
   const seen = new Set<string>()
-  const console_ = platformName(platform)
+  const console_ = game.platform_name
 
   const restore = async () => {
     const v = asking!

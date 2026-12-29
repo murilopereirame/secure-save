@@ -3,7 +3,7 @@ import { useEffect } from "react"
 import { Loading, Panel } from "@/components/common"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useApi, type Game, type Run, type Status } from "@/lib/api"
-import { platformName, size, took, when } from "@/lib/format"
+import { size, took, when } from "@/lib/format"
 
 const steps = {
   waiting: { label: "Waiting", icon: Clock, className: "text-muted-foreground" },
@@ -32,7 +32,7 @@ export function Activity({ status, stamp }: { status?: Status; stamp: string }) 
                   <span className="min-w-0 flex-1 truncate font-medium">
                     {games?.find((g) => g.platform === q.platform && g.id === q.game)?.name ?? q.game}
                   </span>
-                  <span className="text-muted-foreground">{platformName(q.platform)}</span>
+                  <span className="text-muted-foreground">{q.platform_name}</span>
                 </li>
               )
             })}
