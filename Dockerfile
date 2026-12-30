@@ -19,6 +19,7 @@ FROM restic/restic:0.20.0 AS restic
 
 FROM scratch
 COPY --from=restic /usr/bin/restic /usr/bin/restic
+COPY --from=app /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=app /secure-save /usr/bin/secure-save
 ENV PATH=/usr/bin
 USER 1000:1000
