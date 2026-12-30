@@ -50,6 +50,7 @@ The web page shows these by itself when a source implements them. They are descr
 | --- | --- |
 | `Configurable` | Settings on the Plugins page, such as an address |
 | `Finder` | A button that looks for the console on the network |
+| `Profiled` | A choice of whose saves are backed up, for consoles with more than one user |
 | `Restorer` | Putting a version back on the console. The save that is there now is stored first. |
 | `Library` | Names and covers of games |
 

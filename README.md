@@ -56,7 +56,7 @@ Google Drive, OneDrive, Dropbox and a few others ask for a token. The page shows
 
 ## Add a PS5
 
-Secure Save can pull saves from [ps5upload](https://github.com/phantomptr/ps5upload). Open the Plugins page, connect PS5 Upload, and enter the addresses of ps5upload and of your PS5. If you already run ps5upload somewhere on your home network, that is all: add the address of your Secure Save server to its `PS5UPLOAD_ALLOW_IP`.
+Secure Save can pull saves from [ps5upload](https://github.com/phantomptr/ps5upload). Open the Plugins page, connect PS5 Upload, and enter the addresses of ps5upload and of your PS5. Every profile on the PS5 is backed up, unless you pick some of them there. If you already run ps5upload somewhere on your home network, that is all: add the address of your Secure Save server to its `PS5UPLOAD_ALLOW_IP`.
 
 This example runs ps5upload next to Secure Save, with its own address on your home network so it can find the console. The server must be **wired** to your router, because this kind of network (macvlan) does not work over most Wi-Fi. Run `mkdir -p data/ps5upload`, save this as `compose.override.yaml`, which Compose picks up by itself, and run `docker compose up -d`:
 

@@ -48,10 +48,12 @@ var (
 	_ backup.Source       = (*Source)(nil)
 	_ backup.Configurable = (*Source)(nil)
 	_ backup.Finder       = (*Source)(nil)
+	_ backup.Profiled     = (*Source)(nil)
 	_ backup.Restorer     = (*Source)(nil)
 	_ backup.Library      = (*Source)(nil)
 
 	titlePattern = regexp.MustCompile(`^[A-Z0-9]{4,16}$`)
+	userPattern  = regexp.MustCompile(`^[0-9a-f]{8}$`)
 	// PS5 saves, and those of PS4 games on a PS5. Emulators keep theirs elsewhere.
 	folderPattern = regexp.MustCompile(`^/user/home/[0-9a-f]{8}/savedata(_prospero)?/[A-Z0-9]+$`)
 
@@ -125,16 +127,43 @@ func (s *Source) every() int {
 	return defaultEvery
 }
 
+// chosen lists the profiles to back up. None means all of them.
+func (s *Source) chosen() []string {
+	if v := s.Store.Source(id)["profiles"]; v != "" {
+		return strings.Split(v, ",")
+	}
+	return nil
+}
+
+// at checks the two addresses that were typed.
+func at(values map[string]string) (engine, console string, err error) {
+	if engine, err = address(values["url"]); err != nil {
+		return "", "", err
+	}
+	ip, err := netip.ParseAddr(strings.TrimSpace(values["console"]))
+	if err != nil || !ip.Is4() || !ip.IsPrivate() {
+		return "", "", backup.Invalid("enter your PS5's address on your home network, such as 192.168.1.50")
+	}
+	return engine, ip.String(), nil
+}
+
 // Settings implements backup.Configurable.
 func (s *Source) Settings(ctx context.Context) backup.Settings {
 	ip, _ := s.console()
 	out := backup.Settings{Ready: ip != "", Fields: []backup.Field{
 		{Key: "url", Label: "ps5upload address", Value: s.client().URL, Placeholder: defaultURL},
 		{Key: "console", Label: "PS5 address", Value: ip, Placeholder: "192.168.1.50", Find: true},
+		{Key: "profiles", Label: "Profiles", Value: s.Store.Source(id)["profiles"], Profiles: true},
 		{Key: "interval", Label: "Look for new saves every (minutes)", Value: strconv.Itoa(s.every()), Number: true, Min: 5, Max: 1440},
 	}}
 	if out.Ready {
-		out.Summary = fmt.Sprintf("%s, through ps5upload, every %d minutes", ip, s.every())
+		who := "all profiles"
+		if n := len(s.chosen()); n == 1 {
+			who = "1 profile"
+		} else if n > 1 {
+			who = fmt.Sprintf("%d profiles", n)
+		}
+		out.Summary = fmt.Sprintf("%s, %s, every %d minutes", ip, who, s.every())
 	}
 	if out.Ready {
 		if err := s.client().Alive(ctx); err != nil {
@@ -146,25 +175,28 @@ func (s *Source) Settings(ctx context.Context) backup.Settings {
 
 // Configure backs up the PS5 at the given address from now on.
 func (s *Source) Configure(ctx context.Context, values map[string]string) error {
-	at, err := address(values["url"])
+	engine, ip, err := at(values)
 	if err != nil {
 		return err
 	}
-	ip, err := netip.ParseAddr(strings.TrimSpace(values["console"]))
-	if err != nil || !ip.Is4() || !ip.IsPrivate() {
-		return backup.Invalid("enter your PS5's address on your home network, such as 192.168.1.50")
+	if who := values["profiles"]; who != "" {
+		for _, p := range strings.Split(who, ",") {
+			if !userPattern.MatchString(p) {
+				return backup.Invalid("choose at least one profile")
+			}
+		}
 	}
 	every, err := strconv.Atoi(values["interval"])
 	if err != nil || every < 5 || every > 1440 {
 		return backup.Invalid("choose between 5 minutes and a day")
 	}
-	if _, err := (&Client{URL: at, HTTP: s.HTTP}).Saves(ctx, ip.String()); err != nil {
+	if _, err := (&Client{URL: engine, HTTP: s.HTTP}).Saves(ctx, ip); err != nil {
 		return atConsole(err)
 	}
 	s.mu.Lock()
 	s.asked, s.offers = time.Time{}, nil
 	s.mu.Unlock()
-	return s.Store.SetSource(id, map[string]string{"url": at, "console": ip.String(), "interval": strconv.Itoa(every)})
+	return s.Store.SetSource(id, map[string]string{"url": engine, "console": ip, "interval": strconv.Itoa(every), "profiles": values["profiles"]})
 }
 
 // atConsole tells a console that is off from other trouble.
@@ -193,6 +225,47 @@ func (s *Source) Find(ctx context.Context, values map[string]string) ([]backup.F
 	return out, err
 }
 
+// Profiles lists the users of the PS5, and how many saves each has.
+func (s *Source) Profiles(ctx context.Context, values map[string]string) ([]backup.Profile, error) {
+	if values == nil {
+		values = map[string]string{"url": s.client().URL, "console": s.Store.Source(id)["console"]}
+	}
+	engine, ip, err := at(values)
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{URL: engine, HTTP: s.HTTP}
+	saves, err := c.Saves(ctx, ip)
+	if err != nil {
+		return nil, atConsole(err)
+	}
+	names, err := c.Users(ctx, ip)
+	if err != nil {
+		slog.Warn("the PS5 did not say what its users are called", "error", err)
+		names = map[string]string{}
+	}
+	count := map[string]int{}
+	for _, e := range saves {
+		if e.ours() {
+			count[e.profile()]++
+			names[e.profile()] += "" // one without a name still counts
+		}
+	}
+	out := make([]backup.Profile, 0, len(names))
+	for id, name := range names {
+		out = append(out, backup.Profile{ID: id, Name: name, Saves: count[id]})
+	}
+	slices.SortFunc(out, func(a, b backup.Profile) int {
+		return cmp.Or(cmp.Compare(b.Saves, a.Saves), strings.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// ours reports whether this is a save as described at folderPattern.
+func (e entry) ours() bool {
+	return titlePattern.MatchString(e.Title) && folderPattern.MatchString(e.Path) && path.Base(e.Path) == e.Title && e.Time > 0
+}
+
 // Offers lists the saves of games that are closed. The PS5 is only asked every so often.
 func (s *Source) Offers(ctx context.Context, now bool) ([]backup.Offer, error) {
 	ip, err := s.console()
@@ -217,20 +290,19 @@ func (s *Source) Offers(ctx context.Context, now bool) ([]backup.Offer, error) {
 		return nil, err
 	}
 	s.asked, s.offers = time.Now(), nil
+	who := s.chosen()
 	for _, e := range saves {
-		if !titlePattern.MatchString(e.Title) || !folderPattern.MatchString(e.Path) || path.Base(e.Path) != e.Title || e.Time <= 0 {
-			continue
-		}
-		if running[e.Title] || !quiet(e) {
+		if !e.ours() || running[e.Title] || !quiet(e) {
 			continue
 		}
 		at := time.Unix(e.Time, 0).UTC()
 		s.offers = append(s.offers, backup.Offer{
 			Save: backup.Save{
-				Game: e.Title, Profile: fmt.Sprintf("%08x", uint32(e.User)), Saved: at,
-				File: fmt.Sprintf("%s_user%08x_%s.zip", e.Title, uint32(e.User), at.Format("2006-01-02_150405")),
+				Game: e.Title, Profile: e.profile(), Saved: at,
+				File: fmt.Sprintf("%s_user%s_%s.zip", e.Title, e.profile(), at.Format("2006-01-02_150405")),
 			},
 			Size: e.Size,
+			Skip: len(who) > 0 && !slices.Contains(who, e.profile()),
 			Open: func(ctx context.Context) (io.ReadCloser, error) { return s.open(ctx, ip, e) },
 		})
 	}
@@ -375,7 +447,7 @@ func (s *Source) Restore(ctx context.Context, v backup.Version, content func(io.
 		return atConsole(err)
 	}
 	i := slices.IndexFunc(saves, func(e entry) bool {
-		return e.Title == v.Game && fmt.Sprintf("%08x", uint32(e.User)) == v.Profile && folderPattern.MatchString(e.Path)
+		return e.Title == v.Game && e.profile() == v.Profile && folderPattern.MatchString(e.Path)
 	})
 	if i < 0 {
 		return errors.New("the PS5 has no save of this game for that user yet: start the game once and save, then try again")
