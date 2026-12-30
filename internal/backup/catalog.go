@@ -89,14 +89,20 @@ func (s *Service) lookUp(ctx context.Context, next map[string]time.Time) {
 		}
 		names := map[string]string{}
 		for key, g := range missing {
+			if name := cleanName(found[g.ID].Name); name != "" {
+				names[key] = name
+			}
+		}
+		// Names first: they are all here, while covers are fetched one by one.
+		if err := s.fillNames(names); err != nil {
+			slog.Error("could not save the names of games", "error", err)
+		}
+		for key, g := range missing {
 			next[key] = time.Now().Add(lookupAgain)
 			if err != nil {
 				next[key] = time.Now().Add(lookupRetry)
 			}
 			d := found[g.ID]
-			if name := cleanName(d.Name); name != "" {
-				names[key] = name
-			}
 			if g.Cover || d.Cover == nil {
 				continue
 			}
@@ -104,9 +110,6 @@ func (s *Service) lookUp(ctx context.Context, next map[string]time.Time) {
 				slog.Warn("could not fetch a cover", "game", key, "error", err)
 				next[key] = time.Now().Add(lookupRetry)
 			}
-		}
-		if err := s.fillNames(names); err != nil {
-			slog.Error("could not save the names of games", "error", err)
 		}
 	}
 }

@@ -31,8 +31,12 @@ const (
 	keepRuns   = 100
 	lookEvery  = 30 * time.Second
 	namesEvery = 10 * time.Minute
+	coverAgain = time.Hour // when to ask a console again for a cover it did not have
 	retryAfter = 5 * time.Minute
 )
+
+// coversFor is how long a console may take to give covers before the online lookup gets its turn.
+var coversFor = time.Minute
 
 var (
 	ErrBusy          = errors.New("something else is running, try again when it is done")
@@ -927,11 +931,11 @@ func (s *Service) SetCover(platform, game string, picture []byte) error {
 func (s *Service) keepNames(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	last, next := map[string]time.Time{}, map[string]time.Time{}
+	last, next, asked := map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
 	for {
 		for _, src := range s.Sources {
 			id := src.Info().ID
-			if lib, ok := src.(Library); ok && time.Since(last[id]) > namesEvery && s.learn(ctx, src.Info().Platform, lib) == nil {
+			if lib, ok := src.(Library); ok && time.Since(last[id]) > namesEvery && s.learn(ctx, src.Info().Platform, lib, asked) == nil {
 				last[id] = time.Now()
 			}
 		}
@@ -975,8 +979,9 @@ func (s *Service) ProfileName(v Version) string {
 	return s.Store.Get().Profiles[v.Platform+"/"+v.Profile]
 }
 
-// learn asks a library for names and for the covers of games that have saves.
-func (s *Service) learn(ctx context.Context, platform string, lib Library) error {
+// learn asks a library for names and for the covers of games that have saves. asked holds when it
+// had no cover for a game. Each can take a while, so what is left is done the next time.
+func (s *Service) learn(ctx context.Context, platform string, lib Library, asked map[string]time.Time) error {
 	names, err := lib.Names(ctx)
 	if err != nil {
 		return err
@@ -999,17 +1004,24 @@ func (s *Service) learn(ctx context.Context, platform string, lib Library) error
 	if err != nil {
 		return err
 	}
-	missing := false
+	if len(games) == 0 {
+		return errors.New("nothing to learn yet")
+	}
+	ctx, cancel := context.WithTimeout(ctx, coversFor)
+	defer cancel()
 	for _, g := range games {
-		if g.Platform != platform || g.ownCover {
+		key := Save{Platform: g.Platform, Game: g.ID}.GameKey()
+		if g.Platform != platform || g.ownCover || time.Since(asked[key]) < coverAgain {
 			continue
 		}
-		if b, err := lib.Cover(ctx, g.ID); err != nil || s.SetCover(g.Platform, g.ID, b) != nil {
-			missing = true
+		b, err := lib.Cover(ctx, g.ID)
+		if ctx.Err() != nil {
+			asked[key] = time.Now() // so that one slow game does not hold up the others for ever
+			return errors.New("the console was too slow to give every cover")
 		}
-	}
-	if len(games) == 0 || (missing && ctx.Err() != nil) {
-		return errors.New("nothing to learn yet")
+		if err != nil || s.SetCover(g.Platform, g.ID, b) != nil {
+			asked[key] = time.Now()
+		}
 	}
 	return nil
 }

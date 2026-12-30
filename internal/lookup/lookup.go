@@ -74,7 +74,7 @@ func (w *web) open(ctx context.Context, url string) (io.ReadCloser, error) {
 	switch res.StatusCode {
 	case http.StatusOK:
 		return res.Body, nil
-	case http.StatusNotFound:
+	case http.StatusNotFound, http.StatusNoContent:
 		err = errMissing
 	default:
 		err = fmt.Errorf("%s: %s", url, res.Status)
@@ -105,6 +105,21 @@ func (w *web) cover(url string) func(context.Context) ([]byte, error) {
 			return nil, nil
 		}
 		return b, err
+	}
+}
+
+// first is the first of these pictures that there is.
+func (w *web) first(urls []string) func(context.Context) ([]byte, error) {
+	return func(ctx context.Context) ([]byte, error) {
+		var problems []error
+		for _, u := range urls {
+			b, err := w.cover(u)(ctx)
+			if b != nil {
+				return b, nil
+			}
+			problems = append(problems, err)
+		}
+		return nil, errors.Join(problems...)
 	}
 }
 
