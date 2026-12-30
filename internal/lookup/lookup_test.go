@@ -105,15 +105,20 @@ func TestCover(t *testing.T) {
 
 func TestPlayStation(t *testing.T) {
 	store := `[
-["Own",{"image":"https://image.api.playstation.com/own.png?w=54","uuid":"UP1-PPSA00001_00-X"}],
-["American",{"image":"https://image.api.playstation.com/us4.png","uuid":"UP1-CUSA00002_00-X"}],
-["American",{"image":"https://image.api.playstation.com/us5.png","uuid":"UP1-PPSA00002_00-X"}],
+["Own and Another",{"name":"Own and Another","image":"https://image.api.playstation.com/pack.png","uuid":"UP1-PPSA00001_00-PACK"}],
+["Own PS4 & PS5",{"name":"Own PS4 & PS5","image":"https://image.api.playstation.com/own.png?w=54","uuid":"UP1-PPSA00001_00-X"}],
+["Own Gold",{"name":"Own Gold","image":"https://image.api.playstation.com/gold.png","uuid":"UP1-PPSA00001_00-GOLD"}],
+["American Deluxe",{"name":"American Deluxe","image":"https://image.api.playstation.com/deluxe.png","uuid":"UP1-PPSA00002_00-D"}],
+["American",{"name":"American","image":"https://image.api.playstation.com/us4.png","uuid":"UP1-CUSA00002_00-X"}],
+["American",{"name":"American","image":"https://image.api.playstation.com/us5.png","uuid":"UP1-PPSA00002_00-X"}],
 ["Elsewhere",{"image":"https://example.com/x.png","uuid":"UP1-PPSA00004_00-X"}]
 ]`
 	web := &internet{files: map[string]string{
-		"All_Titles.tsv": "titleId\tconceptId\tname\n" +
-			"PPSA00001_00\t1\tOwn\nCUSA00002_00\t2\tAmerican\nPPSA00002_00\t2\tAmerican\nPPSA00003_00\t2\tEuropean\n" +
-			"PPSA00004_00\t0\tElsewhere\nPPSA00005_00\t0\tNo concept\n",
+		"All_Titles.tsv": "titleId\tconceptId\tname\tcontentId\n" +
+			"PPSA00001_00\t1\tOwn\tUP1-PPSA00001_00-X\nCUSA00002_00\t2\tAmerican\t\nPPSA00002_00\t2\tAmerican\t\nPPSA00003_00\t2\tEuropean\t\n" +
+			"PPSA00004_00\t0\tElsewhere\t\nPPSA00005_00\t0\tNo longer sold\tEP1-PPSA00005_00-X\n",
+		"/titlecontainer/GB/en/999/PPSA00005_00/image?w=440&h=440": "british",
+		"/titlecontainer/US/en/999/PPSA99999_00/image?w=440&h=440": "unlisted",
 		"/psn/!.json":   store,
 		"own.png?w=440": "own", "us4.png?w=440": "us4", "us5.png?w=440": "us5",
 	}}
@@ -127,8 +132,8 @@ func TestPlayStation(t *testing.T) {
 			"PPSA00001": {"Own", "own"},
 			"PPSA00003": {"European", "us5"}, // the same game, on the same console
 			"PPSA00004": {"Elsewhere", ""},   // never from another site
-			"PPSA00005": {"No concept", ""},
-			"PPSA99999": {"", ""},
+			"PPSA00005": {"No longer sold", "british"},
+			"PPSA99999": {"", "unlisted"},
 			"SAVEDATA":  {"", ""},
 		} {
 			var cover []byte
