@@ -95,7 +95,7 @@ export type Game = {
   status: "stored" | "waiting" | "uploading"
   cover: boolean
 }
-export type Version = Save & { id: string; size: number; added: number; restorable: boolean }
+export type Version = Save & { id: string; size: number; added: number; profile_name?: string; restorable: boolean }
 export type Run = { started: string; seconds: number; saves: number; uploaded: number; error?: string }
 export type Device = { id: string; name: string; platform: string; platform_name: string; created: string; last_seen?: string }
 export type Platform = { id: string; name: string }
@@ -123,7 +123,8 @@ export type Source = {
   error?: string
   configurable: boolean
   find: boolean
-  fields: { key: string; label: string; value: string; placeholder?: string; number?: boolean; min?: number; max?: number; find?: boolean }[] | null
+  fields: { key: string; label: string; value: string; placeholder?: string; number?: boolean; min?: number; max?: number; find?: boolean; profiles?: boolean }[] | null
 }
+export type Profile = { id: string; name: string; saves: number }
 export type Found = { value: string; name: string }
 export type Lookup = { enabled: boolean; platforms: string[] }

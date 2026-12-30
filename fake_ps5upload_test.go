@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -18,6 +19,8 @@ type fakePS5 struct {
 	Times    map[string]int64             // save folder to when it was written
 	Running  string                       // title of the open game
 	Off      bool                         // the console, not ps5upload
+	Users    map[string]string            // user id to name
+	Cut      bool                         // a list of everyone's saves does not fit
 	Asked    int                          // how often the saves were listed
 	Meddle   func(file string)            // called while a file is being read
 	uploads  map[string][]byte
@@ -39,7 +42,7 @@ func (f *fakePS5) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(status)
 		answer(map[string]string{"error": text})
 	}
-	if f.Off && strings.HasPrefix(r.URL.Path, "/api/ps5/") {
+	if f.Off && (strings.HasPrefix(r.URL.Path, "/api/ps5/") || r.URL.Path == "/api/profile/info") {
 		refuse(http.StatusBadGateway, "connect: timed out")
 		return
 	}
@@ -61,17 +64,33 @@ func (f *fakePS5) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "\x89PNG\r\n\x1a\n")
 	case "GET /api/ps5/process/list":
 		answer(map[string]any{"processes": []any{map[string]string{"kind": "app", "title_id": f.Running}, map[string]string{"kind": "system"}}})
+	case "GET /api/profile/info":
+		users := []any{}
+		for id, name := range f.Users {
+			n, _ := strconv.ParseUint(id, 16, 32)
+			users = append(users, map[string]any{"uid": n, "uid_hex": "0x" + strings.ToUpper(id), "username": name})
+		}
+		answer(map[string]any{"ok": true, "users": users})
 	case "GET /api/ps5/saves/list":
 		f.Asked++
+		var only int32
+		fmt.Sscan(q.Get("user_id"), &only)
+		if f.Cut && only == 0 {
+			answer(map[string]any{"saves": []any{}, "truncated": true})
+			return
+		}
 		saves := []any{map[string]any{"title_id": "EMU", "user_id": 0, "path": "/data/emulator/cards", "mtime": 5, "size": 1}}
 		for folder, files := range f.Files {
 			var user uint32
 			fmt.Sscanf(folder, "/user/home/%08x/", &user)
+			if only != 0 && user != uint32(only) {
+				continue
+			}
 			size := 0
 			for _, c := range files {
 				size += len(c)
 			}
-			saves = append(saves, map[string]any{"title_id": path.Base(folder), "user_id": user, "path": folder, "mtime": f.Times[folder], "size": size, "kind": "ps5"})
+			saves = append(saves, map[string]any{"title_id": path.Base(folder), "user_id": int32(user), "path": folder, "mtime": f.Times[folder], "size": size, "kind": "ps5"})
 		}
 		answer(map[string]any{"saves": saves, "truncated": false})
 	case "GET /api/ps5/list-dir":

@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	user("GET /api/sources", s.sources)
 	user("PUT /api/sources/{id}", s.configureSource)
 	user("POST /api/sources/{id}/find", s.findConsoles)
+	user("POST /api/sources/{id}/profiles", s.listProfiles)
 
 	user("GET /api/lookup", s.lookup)
 	user("PUT /api/lookup", s.setLookup)
@@ -291,7 +292,8 @@ func (s *Server) games(http.ResponseWriter, *http.Request) (any, error) { return
 
 type versionView struct {
 	backup.Version
-	Restorable bool `json:"restorable"`
+	ProfileName string `json:"profile_name,omitempty"`
+	Restorable  bool   `json:"restorable"`
 }
 
 func (s *Server) game(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -305,7 +307,7 @@ func (s *Server) game(_ http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		vs := []versionView{}
 		for _, v := range s.Backup.Versions(g.Platform, g.ID, "") {
-			vs = append(vs, versionView{v, s.Backup.CanRestore(v)})
+			vs = append(vs, versionView{v, s.Backup.ProfileName(v), s.Backup.CanRestore(v)})
 		}
 		return map[string]any{"game": g, "versions": vs}, nil
 	}

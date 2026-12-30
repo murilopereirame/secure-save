@@ -228,8 +228,8 @@ func (s *Service) ask(ctx context.Context, src Source, now bool) error {
 	return nil
 }
 
-// fetch downloads what a source has that is new.
-func (s *Service) fetch(ctx context.Context, src Source) error {
+// fetch downloads what a source has that is new, and wanted.
+func (s *Service) fetch(ctx context.Context, src Source, wanted func(Offer) bool) error {
 	have, _, err := s.have()
 	if err != nil {
 		return err
@@ -240,7 +240,7 @@ func (s *Service) fetch(ctx context.Context, src Source) error {
 	s.mu.Unlock()
 	var problems []error
 	for _, o := range offers {
-		if have[o.key()] {
+		if have[o.key()] || !wanted(o) {
 			continue
 		}
 		s.set(func(st *Status) { st.Phase = "collecting" })
@@ -250,6 +250,9 @@ func (s *Service) fetch(ctx context.Context, src Source) error {
 	}
 	return errors.Join(problems...)
 }
+
+// chosen reports whether an offer is part of the backup.
+func chosen(o Offer) bool { return !o.Skip }
 
 func (o Offer) named(info Info) Save {
 	save := o.Save
@@ -283,7 +286,7 @@ func (s *Service) have() (map[string]bool, []Item, error) {
 }
 
 // waiting lists what is not stored yet, oldest first: the inbox, and what the sources last had.
-func (s *Service) waiting() ([]Item, error) {
+func (s *Service) waiting(wanted func(Offer) bool) ([]Item, error) {
 	have, items, err := s.have()
 	if err != nil {
 		return nil, err
@@ -292,7 +295,7 @@ func (s *Service) waiting() ([]Item, error) {
 	defer s.mu.Unlock()
 	for _, offers := range s.offers {
 		for _, o := range offers {
-			if !have[o.key()] {
+			if !have[o.key()] && wanted(o) {
 				items = append(items, Item{Save: o.Save, Size: o.Size})
 			}
 		}
@@ -335,7 +338,7 @@ func (s *Service) look(ctx context.Context) {
 		for _, src := range s.Sources {
 			perr := s.ask(ctx, src, manual)
 			if perr == nil {
-				perr = s.fetch(ctx, src)
+				perr = s.fetch(ctx, src, chosen)
 			}
 			if perr != nil {
 				problems = append(problems, strings.ReplaceAll(perr.Error(), "\n", "; "))
@@ -535,7 +538,7 @@ func (s *Service) Games() ([]Game, error) {
 	for _, v := range s.known() {
 		get(v.Save).Versions++
 	}
-	waiting, err := s.waiting()
+	waiting, err := s.waiting(chosen)
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +648,9 @@ func (s *Service) keepCurrent(ctx context.Context, src Source, v Version) error 
 	if err := s.ask(ctx, src, true); err != nil {
 		return err
 	}
-	fetched := s.fetch(ctx, src)
+	mine := func(o Save) bool { return o.Platform == v.Platform && o.Game == v.Game && o.Profile == v.Profile }
+	wanted := func(o Offer) bool { return chosen(o) || mine(o.Save) }
+	fetched := s.fetch(ctx, src, wanted)
 	items, err := s.ready()
 	if err != nil {
 		return err
@@ -656,12 +661,11 @@ func (s *Service) keepCurrent(ctx context.Context, src Source, v Version) error 
 		}
 	}
 	// Another game's trouble does not matter here.
-	left, err := s.waiting()
+	left, err := s.waiting(wanted)
 	if err != nil {
 		return err
 	}
-	mine := func(it Item) bool { return it.Platform == v.Platform && it.Game == v.Game && it.Profile == v.Profile }
-	if slices.ContainsFunc(left, mine) {
+	if slices.ContainsFunc(left, func(it Item) bool { return mine(it.Save) }) {
 		return cmp.Or(fetched, errors.New("it changed meanwhile, try again"))
 	}
 	return nil
@@ -942,11 +946,45 @@ func (s *Service) keepNames(ctx context.Context) {
 	}
 }
 
+func (s *Service) learnProfiles(ctx context.Context, platform string, p Profiled) error {
+	all, err := p.Profiles(ctx, nil)
+	if err != nil {
+		return err
+	}
+	now := s.Store.Get().Profiles
+	if !slices.ContainsFunc(all, func(p Profile) bool { return p.Name != "" && now[platform+"/"+p.ID] != p.Name }) {
+		return nil
+	}
+	return s.Store.Update(func(st *store.State) error {
+		names := maps.Clone(st.Profiles)
+		if names == nil {
+			names = map[string]string{}
+		}
+		for _, p := range all {
+			if p.Name != "" {
+				names[platform+"/"+p.ID] = p.Name
+			}
+		}
+		st.Profiles = names
+		return nil
+	})
+}
+
+// ProfileName is what the owner of a save is called on the console, if that is known.
+func (s *Service) ProfileName(v Version) string {
+	return s.Store.Get().Profiles[v.Platform+"/"+v.Profile]
+}
+
 // learn asks a library for names and for the covers of games that have saves.
 func (s *Service) learn(ctx context.Context, platform string, lib Library) error {
 	names, err := lib.Names(ctx)
 	if err != nil {
 		return err
+	}
+	if p, ok := lib.(Profiled); ok {
+		if err := s.learnProfiles(ctx, platform, p); err != nil {
+			slog.Warn("could not learn the names of the profiles", "error", err)
+		}
 	}
 	keyed := map[string]string{}
 	for id, n := range names {

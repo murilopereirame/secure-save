@@ -24,6 +24,9 @@ type Source interface {
 type Offer struct {
 	Save
 	Size int64
+	// Skip keeps a save out of the backup, such as one of a profile that was not chosen. It is only
+	// stored when a restore is about to replace it, so offer it all the same.
+	Skip bool
 	Open func(ctx context.Context) (io.ReadCloser, error)
 }
 
@@ -59,7 +62,8 @@ type Field struct {
 	Number      bool   `json:"number,omitempty"`
 	Min         int    `json:"min,omitempty"`
 	Max         int    `json:"max,omitempty"`
-	Find        bool   `json:"find,omitempty"` // Finder can fill it in
+	Find        bool   `json:"find,omitempty"`     // Finder can fill it in
+	Profiles    bool   `json:"profiles,omitempty"` // Profiled lists what to choose from: ids with commas, or empty for all
 }
 
 // Finder is a Configurable that can look for consoles on the network.
@@ -72,6 +76,20 @@ type Finder interface {
 type Found struct {
 	Value string `json:"value"`
 	Name  string `json:"name"`
+}
+
+// Profiled is a Configurable for consoles with more than one user.
+type Profiled interface {
+	// Profiles lists the users on the console. It gets the values as typed so far, which may not
+	// be saved yet, or nil for the settings that are kept.
+	Profiles(ctx context.Context, values map[string]string) ([]Profile, error)
+}
+
+// Profile is a user of a console. ID is the Profile of their saves.
+type Profile struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Saves int    `json:"saves"`
 }
 
 // Restorer is a Source that can also put a version back on the console.

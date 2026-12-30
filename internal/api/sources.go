@@ -95,3 +95,19 @@ func (s *Server) setLookup(w http.ResponseWriter, r *http.Request) (any, error) 
 	}
 	return done, s.Backup.SetLookup(in.Enabled)
 }
+
+func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) (any, error) {
+	src, err := sourceAs[backup.Profiled](s, r)
+	if err != nil {
+		return nil, err
+	}
+	values, err := read[map[string]string](w, r)
+	if err != nil {
+		return nil, err
+	}
+	all, err := src.Profiles(r.Context(), values)
+	if all == nil {
+		all = []backup.Profile{}
+	}
+	return all, err
+}

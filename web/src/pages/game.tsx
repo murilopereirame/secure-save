@@ -24,7 +24,7 @@ export function GamePage({ platform, id, stamp, busy: working }: { platform: str
   if (!data) return <Loading error={error} />
 
   const { game, versions } = data
-  const slots = new Set(versions.map((v) => `${v.profile}/${v.source === "device" ? v.file : ""}`)).size > 1
+  const slots = versions.some((v) => v.profile_name) || new Set(versions.map((v) => `${v.profile}/${v.source === "device" ? v.file : ""}`)).size > 1
   const seen = new Set<string>()
   const console_ = game.platform_name
 
@@ -76,7 +76,7 @@ export function GamePage({ platform, id, stamp, busy: working }: { platform: str
                   </TableCell>
                   {slots && (
                     <TableCell className="px-4 text-muted-foreground">
-                      {v.profile}
+                      {v.profile_name || v.profile}
                       {v.source === "device" && `, ${v.file}`}
                     </TableCell>
                   )}

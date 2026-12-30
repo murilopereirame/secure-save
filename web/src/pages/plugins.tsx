@@ -1,11 +1,14 @@
-import { Globe, Pencil, Plus, Puzzle, Radar } from "lucide-react"
-import { useState, type FormEvent } from "react"
+import { Globe, Pencil, Plus, Puzzle, Radar, RotateCw } from "lucide-react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Field, IconButton, Loading, Panel, Problem, useAction } from "@/components/common"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { api, problem, useApi, type Found, type Lookup, type Source } from "@/lib/api"
+import { api, problem, useApi, type Found, type Lookup, type Profile, type Source } from "@/lib/api"
+import { count } from "@/lib/format"
 
 export function Plugins() {
   const { data: sources, error, reload } = useApi<Source[]>("/api/sources", 15000)
@@ -103,6 +106,7 @@ function SourceForm({ source, onClose, onSaved }: { source: Source; onClose: () 
             <DialogDescription>{source.help}</DialogDescription>
           </DialogHeader>
           {fields.map((f) => {
+            if (f.profiles) return <Profiles key={f.key} source={source} label={f.label} values={values} value={values[f.key]} onChange={(v) => set(f.key, v)} />
             const id = `source-${f.key}`
             const input = (
               <Input
@@ -148,5 +152,72 @@ function SourceForm({ source, onClose, onSaved }: { source: Source; onClose: () 
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+// Nothing chosen. The server refuses it, and "" means everyone.
+const nobody = "-"
+
+function Profiles({ source, label, values, value, onChange }: { source: Source; label: string; values: Record<string, string>; value: string; onChange: (value: string) => void }) {
+  const [some, setSome] = useState(value !== "")
+  const [all, setAll] = useState<Profile[]>()
+  const [error, setError] = useState("")
+  const { busy, run } = useAction()
+  const chosen = value.split(",")
+
+  const load = () =>
+    run("load", async () => {
+      setError("")
+      try {
+        const list = await api<Profile[]>("POST", `/api/sources/${source.id}/profiles`, values)
+        setAll(list)
+        const kept = value && value !== nobody ? list.filter((p) => chosen.includes(p.id)) : list
+        onChange(kept.map((p) => p.id).join(",") || nobody)
+      } catch (e) {
+        setError(problem(e))
+      }
+    })
+  // Those chosen before are looked up once, when the form opens.
+  useEffect(() => {
+    if (some) void load()
+  }, [])
+  const toggle = (everyone: boolean) => {
+    setSome(!everyone)
+    onChange(everyone ? "" : nobody)
+    if (!everyone) void load()
+  }
+  const pick = (id: string, on: boolean) =>
+    onChange(all!.filter((p) => (p.id === id ? on : chosen.includes(p.id))).map((p) => p.id).join(",") || nobody)
+
+  return (
+    <fieldset className="grid gap-3">
+      <legend className="mb-2 text-sm leading-none font-medium">{label}</legend>
+      <div className="flex items-center gap-3">
+        <Switch id="everyone" checked={!some} onCheckedChange={toggle} />
+        <Label htmlFor="everyone" className="font-normal">
+          Back up all of them, also new ones
+        </Label>
+      </div>
+      {some && (
+        <div className="grid gap-3 rounded-md border p-3">
+          {!all && !error && <p className="text-muted-foreground">Asking the console</p>}
+          {all?.map((p) => (
+            <div key={p.id} className="flex items-center gap-3">
+              <Checkbox id={`profile-${p.id}`} checked={chosen.includes(p.id)} onCheckedChange={(on) => pick(p.id, on === true)} />
+              <Label htmlFor={`profile-${p.id}`} className="min-w-0 flex-1 justify-between font-normal">
+                <span className="min-w-0 break-words">{p.name || p.id}</span>
+                <span className="flex-none text-muted-foreground">{count(p.saves, "save")}</span>
+              </Label>
+            </div>
+          ))}
+          {error && (
+            <div className="flex items-center justify-between gap-3">
+              <Problem>{error}</Problem>
+              <IconButton icon={RotateCw} label="Try again" variant="outline" busy={busy === "load"} onClick={load} />
+            </div>
+          )}
+        </div>
+      )}
+    </fieldset>
   )
 }

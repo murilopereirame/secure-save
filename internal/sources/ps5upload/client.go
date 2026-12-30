@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -170,12 +171,65 @@ type entry struct {
 	Time  int64  `json:"mtime"`
 }
 
+// profile is how the owner of a save is known here, and in the folder names on the console.
+func (e entry) profile() string { return fmt.Sprintf("%08x", uint32(e.User)) }
+
 // Saves lists the save folders on the console.
 func (c *Client) Saves(ctx context.Context, console string) ([]entry, error) {
-	var out struct {
-		Saves []entry `json:"saves"`
+	all, cut, err := c.saves(ctx, console, 0)
+	if err != nil || !cut {
+		return all, err
 	}
-	return out.Saves, c.get(ctx, "/api/ps5/saves/list", url.Values{"addr": {console}}, &out)
+	// Too many for one answer, which would leave out whole users: ask for each.
+	users, err := c.Users(ctx, console)
+	if err != nil {
+		return nil, err
+	}
+	all = nil
+	for u := range users {
+		n, err := strconv.ParseUint(u, 16, 32)
+		if err != nil {
+			return nil, err
+		}
+		some, cut, err := c.saves(ctx, console, uint32(n))
+		if err != nil {
+			return nil, err
+		}
+		if cut {
+			return nil, errors.New("the PS5 has too many saves for ps5upload to list them all")
+		}
+		all = append(all, some...)
+	}
+	return all, nil
+}
+
+// saves lists the save folders of a user, or of everyone for 0. cut means that some are missing.
+func (c *Client) saves(ctx context.Context, console string, user uint32) (all []entry, cut bool, err error) {
+	var out struct {
+		Saves     []entry `json:"saves"`
+		Truncated bool    `json:"truncated"`
+	}
+	// ps5upload reads the id as a signed number.
+	err = c.get(ctx, "/api/ps5/saves/list", url.Values{"addr": {console}, "user_id": {fmt.Sprint(int32(user))}}, &out)
+	return out.Saves, out.Truncated, err
+}
+
+// Users maps the users on the console to their names. A name may be empty.
+func (c *Client) Users(ctx context.Context, console string) (map[string]string, error) {
+	var out struct {
+		Users []struct {
+			ID   uint32 `json:"uid"`
+			Name string `json:"username"`
+		} `json:"users"`
+	}
+	if err := c.get(ctx, "/api/profile/info", url.Values{"addr": {console}}, &out); err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, u := range out.Users {
+		names[fmt.Sprintf("%08x", u.ID)] = strings.TrimSpace(u.Name)
+	}
+	return names, nil
 }
 
 // Running tells which games and apps are open.

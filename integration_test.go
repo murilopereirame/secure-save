@@ -274,9 +274,11 @@ func TestEverything(t *testing.T) {
 	me.call(200, "POST", "/api/storage", remote(0, "secure-save"), nil)
 
 	type version struct {
-		ID, File   string
-		Size       int64
-		Restorable bool
+		Profile     string
+		ProfileName string `json:"profile_name"`
+		ID, File    string
+		Size        int64
+		Restorable  bool
 	}
 	game := func(id string) (out struct {
 		Game     backup.Game
@@ -465,6 +467,62 @@ func TestEverything(t *testing.T) {
 		t.Fatalf("%v %q", inside, z.Comment)
 	}
 
+	// Everyone on the PS5 is backed up, or those that were chosen.
+	const guest, guestOwn = "/user/home/f0000002/savedata_prospero/PPSA01234", "/user/home/f0000002/savedata/CUSA00002"
+	console.with(func() {
+		console.Users = map[string]string{"1a2b3c4d": "Alex", "f0000002": "Sam", "00000003": ""}
+		console.Files[guest], console.Times[guest] = map[string]string{"sdimg_main": "Sam's"}, hourAgo
+		console.Files[guestOwn], console.Times[guestOwn] = map[string]string{"sdimg_main": "Sam's PS4 save"}, hourAgo
+		console.Cut = true
+	})
+	backUp := func() {
+		t.Helper()
+		eventually(t, "a quiet moment", idle)
+		runs := func() (all []store.Run) { me.call(200, "GET", "/api/activity", nil, &all); return }
+		before := runs()[0].Started
+		me.call(200, "POST", "/api/backup", nil, nil)
+		eventually(t, "a backup", func() bool { return runs()[0].Started.After(before) && idle() })
+	}
+	of := func(profile string) (n int, id, name string) {
+		for _, v := range game("ps5/PPSA01234").Versions {
+			if v.Profile == profile {
+				n, id, name = n+1, v.ID, v.ProfileName
+			}
+		}
+		return
+	}
+	backUp()
+	if n, _, _ := of("f0000002"); n != 1 || len(game("ps5/CUSA00002").Versions) != 1 {
+		t.Fatal("the second profile was not backed up")
+	}
+	eventually(t, "the names of the profiles", func() bool { _, _, a := of("1a2b3c4d"); _, _, b := of("f0000002"); return a == "Alex" && b == "Sam" })
+	settings := map[string]string{"url": engine.URL, "console": "192.168.1.50", "interval": "10"}
+	var profiles []backup.Profile
+	me.call(200, "POST", "/api/sources/ps5upload/profiles", settings, &profiles)
+	if !slices.Equal(profiles, []backup.Profile{{ID: "f0000002", Name: "Sam", Saves: 2}, {ID: "1a2b3c4d", Name: "Alex", Saves: 1}, {ID: "00000003"}}) {
+		t.Fatalf("%+v", profiles)
+	}
+	me.call(404, "POST", "/api/sources/shelf/profiles", nil, nil)
+	settings["profiles"] = "-"
+	me.call(400, "PUT", "/api/sources/ps5upload", settings, nil)
+	settings["profiles"] = "1a2b3c4d"
+	me.call(200, "PUT", "/api/sources/ps5upload", settings, nil)
+	console.with(func() {
+		console.Cut = false
+		console.Files[guest]["sdimg_main"], console.Times[guest] = "Sam's, newer", hourAgo+180
+		console.Files[folder]["sdimg_main"], console.Times[folder] = "Alex's, newer", hourAgo+180
+	})
+	backUp()
+	alex, _, _ := of("1a2b3c4d")
+	sam, first, _ := of("f0000002")
+	if alex != 3 || sam != 1 {
+		t.Fatalf("%d and %d versions, wanted only Alex's to grow", alex, sam)
+	}
+	me.call(200, "POST", "/api/versions/"+first+"/restore", nil, nil)
+	if sam, _, _ = of("f0000002"); sam != 2 {
+		t.Fatal("a save of a profile that is not backed up was replaced without being stored")
+	}
+
 	// The PS5 is not asked every time, and may be off. One failing service does not stop the rest.
 	eventually(t, "a quiet moment", idle)
 	asked := 0
@@ -538,7 +596,7 @@ func TestEverything(t *testing.T) {
 	if err := fresh.Connect(t.Context(), again, password); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(fresh.Versions("", "", "")); n != 8 {
-		t.Fatalf("%d versions on the new server, wanted 8", n)
+	if n := len(fresh.Versions("", "", "")); n != 12 {
+		t.Fatalf("%d versions on the new server, wanted 12", n)
 	}
 }
